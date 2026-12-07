@@ -1,4 +1,4 @@
--- Run after 001–005. Temporary accounts and writes roll back.
+-- Run after 001–006. Temporary accounts and writes roll back.
 begin;
 create temporary table municipal_test_users (kind text primary key, id uuid not null default gen_random_uuid());
 insert into municipal_test_users(kind) values ('super'), ('supervisor'), ('representative'), ('other'), ('pending'), ('outsider');
@@ -68,7 +68,7 @@ do $$ begin
     perform public.navidad_register_beneficiary('2098','territorio-1','RUT','1-0','Child QA',date '2096-06-01','Guardian QA','',true,'','','');
     raise exception 'Invalid RUT was accepted';
   exception when raise_exception then
-    if sqlerrm <> 'El RUT o IPE no es válido.' then raise; end if;
+    if sqlerrm <> 'El documento del niño no es válido.' then raise; end if;
   end;
   if public.navidad_register_beneficiary('2098','territorio-1','RUT','1-9','Child QA',date '2096-06-01','Guardian QA','',true,'','','') <> 'INSCRITO' then
     raise exception 'RUT registration failed';
@@ -102,13 +102,27 @@ do $$ begin
   if (public.navidad_observations_page('2098',null,0,false)->>'total')::integer <> 1 then
     raise exception 'Observed record is absent in the territory queue';
   end if;
+  begin
+    perform public.navidad_register_beneficiary('2098','territorio-2','PROVISORIO','PX-0308','Fourth QA',
+      date '2095-06-01','Guardian QA','00000002-7',false,'','','');
+    raise exception 'A guardian registered another child in a different territory without justification';
+  exception when raise_exception then
+    if sqlerrm not like 'El RUT del apoderado ya figura en otro territorio%' then raise; end if;
+  end;
+  if public.navidad_register_beneficiary('2098','territorio-2','PROVISORIO','PX-0308','Fourth QA',
+    date '2095-06-01','Guardian QA','2-7',false,'','','Field visit') <> 'OBSERVADO' then
+    raise exception 'Guardian with a different child was not observed across territories';
+  end if;
+  if (public.navidad_observations_page('2098',null,0,false)->>'total')::integer <> 2 then
+    raise exception 'Guardian match is absent in the territory queue';
+  end if;
 end $$;
 
 select set_config('request.jwt.claim.sub', (select id::text from municipal_test_users where kind = 'supervisor'), true);
 do $$ declare observation bigint;
 begin
   if public.navidad_access()->'creatableRoles' <> '["REPRESENTANTE_JJVV"]' then raise exception 'Supervisor role hierarchy mismatch'; end if;
-  select id into observation from public.navidad_observations where campaign_id = '2098';
+  select id into observation from public.navidad_observations where campaign_id = '2098' and child_id = 'RUT:1-9';
   perform public.navidad_review_observation(observation, 'QA review complete');
   perform public.navidad_record_purchase('2098','territorio-1','QA Order',date '2098-01-01',15);
   perform public.navidad_assign_gift('2098','RUT:1-9','QA gift');

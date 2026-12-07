@@ -140,7 +140,7 @@ export function TutorScanner({ onRead, startOpen = false }: { onRead: (run: stri
     {open && <CameraPreview key={facing} facing={facing} onRead={complete.current} />}
     <div className="flex flex-wrap gap-2">
       <Button type="button" variant="outline" onClick={() => { setPhotoStatus(''); setOpen(!open) }} disabled={readingPhoto}>
-        {open ? <X /> : <Camera />}{open ? 'Cerrar cámara' : 'Escanear cédula del tutor'}
+        {open ? <X /> : <Camera />}{open ? 'Cerrar cámara' : 'Escanear cédula del apoderado'}
       </Button>
       {open && <Button type="button" variant="outline" onClick={() => setFacing(facing === 'environment' ? 'user' : 'environment')}>
         <SwitchCamera />Cambiar cámara
@@ -154,13 +154,10 @@ export function TutorScanner({ onRead, startOpen = false }: { onRead: (run: stri
   </div>
 }
 
-export function IdentityScanDialog({ person = 'tutor', onRead }: {
-  person?: 'beneficiary' | 'tutor'
-  onRead?: (run: string) => void
-}) {
+export function IdentityScanDialog({ onRead }: { onRead?: (run: string) => void }) {
   const [open, setOpen] = useState(false)
   const [run, setRun] = useState('')
-  const title = person === 'beneficiary' ? 'Escanear cédula del beneficiario' : 'Escanear cédula del tutor'
+  const title = 'Escanear cédula del apoderado'
   return <Dialog open={open} onOpenChange={value => { setOpen(value); if (!value) setRun('') }}>
     <DialogTrigger asChild>
       <Button type="button" variant="outline" className={onRead ? 'h-11' : 'export-button tutor-scan-trigger'}>
@@ -170,7 +167,7 @@ export function IdentityScanDialog({ person = 'tutor', onRead }: {
     <DialogContent className="w-[calc(100%_-_1rem)] max-w-4xl max-h-[calc(100dvh_-_1rem)] overflow-y-auto p-4 sm:p-6">
       <DialogTitle className="text-lg font-semibold">{title}</DialogTitle>
       <DialogDescription>{onRead
-        ? 'Apunta al QR o PDF417 del reverso para completar el RUN en el formulario.'
+        ? 'Apunta al QR o PDF417 del reverso para completar el RUT del apoderado.'
         : 'Apunta al QR o PDF417 del reverso. El RUN se muestra aquí para que puedas revisarlo.'}</DialogDescription>
       <div className="operation-form !mt-4">
         <TutorScanner onRead={value => {

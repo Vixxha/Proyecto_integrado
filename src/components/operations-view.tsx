@@ -13,7 +13,7 @@ import { uniqueRegistrations } from '@/lib/operations'
 import { useSystem } from '@/lib/system-context'
 import { loadRemoteRecords } from '@/lib/supabase'
 import type { RecordsPage } from '@/lib/reports'
-import { deliverSubsidiary, registerBeneficiary } from '@/lib/municipal'
+import { deliverSubsidiary, registerBeneficiary, type BeneficiaryDocument } from '@/lib/municipal'
 import { normalizeRun } from '@/lib/identity'
 import { IdentityScanDialog } from './tutor-scanner'
 
@@ -24,6 +24,11 @@ export const VIEW_LABELS: Record<View, string> = {
   observados: 'Registros observados', compras: 'Compras', usuarios: 'Usuarios',
 }
 const PAGE_SIZE = 15
+const documentLabels: Record<BeneficiaryDocument, string> = {
+  RUT: 'RUT o RUN del niño',
+  IPE: 'IPE del niño',
+  PROVISORIO: 'Número de documento provisorio del niño',
+}
 
 export function OperationsView({ view, campaign, sector }: { view: OperationsSection; campaign: Campaign; sector: SectorFilter }) {
   const { source, revision, register, assign, deliver, canWrite, remote, access, refresh } = useSystem()
@@ -42,7 +47,7 @@ export function OperationsView({ view, campaign, sector }: { view: OperationsSec
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [registrationSector, setRegistrationSector] = useState<SectorId>(sector === 'todos' ? choices[0].id : sector)
-  const [documentType, setDocumentType] = useState<'RUT' | 'IPE'>('RUT')
+  const [documentType, setDocumentType] = useState<BeneficiaryDocument>('RUT')
   const [childId, setChildId] = useState('')
   const [tutorRun, setTutorRun] = useState('')
   const [tutorWithoutRun, setTutorWithoutRun] = useState(false)
@@ -112,6 +117,11 @@ export function OperationsView({ view, campaign, sector }: { view: OperationsSec
     clearDuplicateNotice()
   }
 
+  function updateGuardianRun(value: string) {
+    setTutorRun(value)
+    clearDuplicateNotice()
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy || !canSubmit) return
@@ -125,11 +135,12 @@ export function OperationsView({ view, campaign, sector }: { view: OperationsSec
         if (municipal && documentType === 'RUT' && !normalized) throw new Error('Ingresa un RUT válido del beneficiario.')
         const registration = { campaign, sector: registrationSector, childId: normalized ?? identity, name: field('name'), birthDate: field('birthDate'), guardian: field('guardian'), phone: field('phone'), address: field('address') }
         if (municipal) {
-          if (!tutorWithoutRun && !normalizeRun(tutorRun)) throw new Error('Ingresa un RUN válido o confirma que el tutor no tiene RUN.')
+          if (!tutorWithoutRun && !normalizeRun(tutorRun)) throw new Error('Ingresa un RUT válido del apoderado o indica que no tiene RUN.')
           const result = await registerBeneficiary({ ...registration, documentType, tutorRun: tutorWithoutRun ? '' : tutorRun, tutorWithoutRun, justification: field('justification') })
           await refresh(true)
           setMessage(result === 'OBSERVADO' ? 'Inscripción observada. Quedó en la bandeja de revisión.' : 'Inscripción guardada en el territorio.')
         } else {
+          if (tutorRun.trim()) throw new Error('Para guardar el RUT del apoderado y revisar duplicados, falta activar la actualización de Supabase.')
           await register(registration)
           setMessage('Inscripción guardada. El niño o niña ya aparece en el resumen de su sector.')
         }
@@ -174,20 +185,22 @@ export function OperationsView({ view, campaign, sector }: { view: OperationsSec
     </Card>
     <p className="operation-storage-note">{remote ? 'Cambios guardados en el proyecto conectado de Supabase.' : 'Datos ficticios. Los cambios de esta demo se guardan solo en este navegador.'}</p>
     <Dialog open={dialog !== null} onOpenChange={value => { if (!value && !busy) setDialog(null) }}><DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" onEscapeKeyDown={event => { if (busy) event.preventDefault() }} onPointerDownOutside={event => { if (busy) event.preventDefault() }}><DialogTitle className="text-lg font-semibold pr-6">{dialog === 'register' ? 'Nueva inscripción' : dialog === 'assign' ? 'Asignar regalo' : 'Registrar entrega'}</DialogTitle><DialogDescription className="mt-2 text-xs text-muted-foreground leading-relaxed">Campaña Navidad {campaign}. {selected ? `${selected.name || selected.childId}.` : municipal ? 'Ingresa los datos del beneficiario y su tutor.' : 'Ingresa datos ficticios para probar el sistema.'}</DialogDescription><form onSubmit={submit} className="operation-form"><fieldset disabled={busy} className="contents">{dialog === 'register' ? <>
-      {municipal && <label>Tipo de identificador<Select value={documentType} onValueChange={v => { setDocumentType(v as 'RUT' | 'IPE'); updateBeneficiaryId('') }}><SelectTrigger aria-label="Tipo de identificador"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="RUT">RUT</SelectItem><SelectItem value="IPE">IPE</SelectItem></SelectContent></Select></label>}
-      <label>{municipal ? documentType + ' del beneficiario' : 'RUT o código del niño o niña'}<Input name="childId" value={childId} onChange={e => updateBeneficiaryId(e.target.value)} required maxLength={80} autoComplete="off" /></label>
-      {documentType === 'RUT' && <IdentityScanDialog person="beneficiary" onRead={updateBeneficiaryId} />}
+      <label>Nombre del apoderado/a<Input name="guardian" required maxLength={160} autoComplete="off" /></label>
+      {municipal && <label className="!flex-row items-center">
+        <input type="checkbox" checked={tutorWithoutRun} onChange={e => { setTutorWithoutRun(e.target.checked); clearDuplicateNotice() }} />
+        El apoderado no tiene RUN
+      </label>}
+      {!tutorWithoutRun && <>
+        <label>RUT del apoderado<Input name="tutorRun" value={tutorRun} onChange={e => updateGuardianRun(e.target.value)} maxLength={16} autoComplete="off" required={municipal} /></label>
+        <IdentityScanDialog onRead={updateGuardianRun} />
+        {!municipal && tutorRun && <p className="text-xs text-muted-foreground">El guardado de este RUT requiere activar la actualización municipal en Supabase.</p>}
+      </>}
+      {municipal && <label>Documento del niño<Select value={documentType} onValueChange={v => { setDocumentType(v as BeneficiaryDocument); updateBeneficiaryId('') }}><SelectTrigger aria-label="Tipo de identificador"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="RUT">RUT o RUN</SelectItem><SelectItem value="IPE">IPE</SelectItem><SelectItem value="PROVISORIO">Documento provisorio</SelectItem></SelectContent></Select></label>}
+      <label>{municipal ? documentLabels[documentType] : 'RUT o código del niño o niña'}<Input name="childId" value={childId} onChange={e => updateBeneficiaryId(e.target.value)} required maxLength={80} autoComplete="off" /></label>
       <label>Nombre completo<Input name="name" required maxLength={160} autoComplete="off" /></label>
       <div className="form-columns"><label>Fecha de nacimiento<Input name="birthDate" type="date" required min={`${Number(campaign) - 15}-01-01`} max={`${campaign}-12-31`} /></label><label>{municipal ? 'Territorio' : 'Sector'}<Select value={registrationSector} onValueChange={v => { setRegistrationSector(v as SectorId); clearDuplicateNotice() }}><SelectTrigger aria-label="Sector de la inscripción"><SelectValue /></SelectTrigger><SelectContent>{choices.map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent></Select></label></div>
-      <label>Nombre del apoderado/a<Input name="guardian" required maxLength={160} autoComplete="off" /></label><div className="form-columns"><label>Teléfono (opcional)<Input name="phone" type="tel" maxLength={40} autoComplete="off" /></label><label>Dirección (opcional)<Input name="address" maxLength={240} autoComplete="off" /></label></div>
-      {municipal && <>
-        <label className="!flex-row items-center"><input type="checkbox" checked={tutorWithoutRun} onChange={e => setTutorWithoutRun(e.target.checked)} />El tutor no tiene RUN</label>
-        {!tutorWithoutRun && <>
-          <label>RUN del tutor<Input name="tutorRun" value={tutorRun} onChange={e => setTutorRun(e.target.value)} maxLength={16} autoComplete="off" required /></label>
-          <IdentityScanDialog onRead={setTutorRun} />
-        </>}
-        {requiresJustification && <label>Justificación de la inscripción duplicada<textarea name="justification" required maxLength={1000} className="min-h-20 rounded-md border p-2 text-sm" /></label>}
-      </>}
+      <div className="form-columns"><label>Teléfono (opcional)<Input name="phone" type="tel" maxLength={40} autoComplete="off" /></label><label>Dirección (opcional)<Input name="address" maxLength={240} autoComplete="off" /></label></div>
+      {municipal && requiresJustification && <label>Justificación de la inscripción duplicada<textarea name="justification" required maxLength={1000} className="min-h-20 rounded-md border p-2 text-sm" /></label>}
     </> : dialog === 'assign' ? <label>Regalo a asignar<Input name="giftName" required maxLength={160} placeholder="Ej.: set de arte" autoComplete="off" /></label> : <>{subsidiary ? <label>Justificación del retiro subsidiario<textarea name="justification" required maxLength={1000} className="min-h-20 rounded-md border p-2 text-sm" /></label> : <label>Recibe el regalo<Input name="recipient" required maxLength={160} defaultValue={selected?.guardian || ''} autoComplete="off" /></label>}<label>Fecha de entrega<Input name="date" type="date" required defaultValue={defaultDate} min={`${campaign}-01-01`} max={`${campaign}-12-31`} /></label><p className="delivery-confirmation">Al guardar, el regalo pasará de pendiente a entregado. Esta entrega no podrá repetirse.</p></>}
       {error && <p className="form-error" role="alert">{error}</p>}<div className="form-actions"><Button type="button" variant="outline" onClick={() => setDialog(null)} disabled={busy}>Cancelar</Button><Button type="submit" disabled={busy || !canSubmit}>{busy ? 'Guardando…' : dialog === 'register' ? 'Guardar inscripción' : dialog === 'assign' ? 'Asignar regalo' : 'Confirmar entrega'}</Button></div></fieldset></form></DialogContent></Dialog>
   </section>

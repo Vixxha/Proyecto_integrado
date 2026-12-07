@@ -26,7 +26,7 @@ test('initial summary, deduplication, totals and responsive layout', async ({ pa
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: () => new Promise(() => {}) })
   })
   await scanner.click()
-  await expect(page.getByRole('dialog', { name: 'Escanear cédula del tutor' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Escanear cédula del apoderado' })).toBeVisible()
   const preview = await page.getByLabel('Vista previa de la cámara').boundingBox()
   expect(preview?.height).toBeGreaterThan(240)
   await expect(page.getByLabel('RUN leído')).toBeVisible()

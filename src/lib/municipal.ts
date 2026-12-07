@@ -11,8 +11,10 @@ export interface MunicipalAccess {
   creatableRoles: string[]
 }
 
+export type BeneficiaryDocument = 'RUT' | 'IPE' | 'PROVISORIO'
+
 export interface MunicipalRegistration extends Registration {
-  documentType: 'RUT' | 'IPE'
+  documentType: BeneficiaryDocument
   tutorRun: string
   tutorWithoutRun: boolean
   justification: string

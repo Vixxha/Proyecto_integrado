@@ -69,11 +69,11 @@ test('IPE registration requires justification for a cross-territory duplicate', 
   await page.getByRole('button', { name: 'Nueva inscripción' }).click()
   await page.getByRole('combobox', { name: 'Tipo de identificador' }).click()
   await page.getByRole('option', { name: 'IPE' }).click()
-  await page.getByLabel('IPE del beneficiario').fill('100000006')
+  await page.getByLabel('IPE del niño').fill('100000006')
   await page.getByLabel('Nombre completo').fill('Beneficiario QA')
   await page.getByLabel('Fecha de nacimiento').fill('2020-06-01')
   await page.getByLabel('Nombre del apoderado/a').fill('Tutor QA')
-  await page.getByRole('checkbox', { name: 'El tutor no tiene RUN' }).check()
+  await page.getByRole('checkbox', { name: 'El apoderado no tiene RUN' }).check()
   await page.getByRole('button', { name: 'Guardar inscripción' }).click()
   await expect(page.getByRole('alert')).toContainText('otro territorio')
   await page.getByLabel('Justificación de la inscripción duplicada').fill('Revisión territorial QA')
@@ -107,7 +107,7 @@ async function chooseQrPhoto(page: Page) {
   })
 }
 
-test('the camera decodes a QR and stops after filling the tutor RUN', async ({ page }) => {
+test('the camera decodes a QR and stops after filling the guardian RUT', async ({ page }) => {
   await page.addInitScript(({ modules, size }) => {
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
       value: async () => {
@@ -139,8 +139,9 @@ test('the camera decodes a QR and stops after filling the tutor RUN', async ({ p
   await page.route('**/rest/v1/rpc/navidad_records_page', route => route.fulfill({ json: { total: 0, records: [] } }))
   await page.goto('/#inscripciones')
   await page.getByRole('button', { name: 'Nueva inscripción' }).click()
-  await page.getByRole('button', { name: 'Escanear cédula del tutor' }).click()
-  await expect(page.getByLabel('RUN del tutor')).toHaveValue('12345678-5', { timeout: 10000 })
+  await page.getByRole('button', { name: 'Escanear cédula del apoderado' }).click()
+  await expect(page.getByLabel('RUT del apoderado')).toHaveValue('12345678-5', { timeout: 10000 })
+  await expect(page.getByLabel('RUT o RUN del niño')).toHaveValue('')
   await expect.poll(() => page.evaluate(() => (window as Window & { qrTestTrack: MediaStreamTrack }).qrTestTrack.readyState)).toBe('ended')
 })
 
@@ -158,38 +159,41 @@ test('the scanner reads a photo when the camera is blocked', async ({ page }) =>
   await expect(page.getByLabel('RUN leído')).toHaveValue('12345678-5')
 })
 
-test('the beneficiary card fills its RUT on the existing registration form', async ({ page }) => {
+test('the existing registration form fills the guardian RUT separately from the child code', async ({ page }) => {
   const { calls } = await mockBackend(page)
   await page.goto('/#inscripciones')
   await page.getByRole('button', { name: 'Nueva inscripción' }).click()
-  await page.getByRole('button', { name: 'Escanear cédula del beneficiario' }).click()
+  await page.getByRole('button', { name: 'Escanear cédula del apoderado' }).click()
   await chooseQrPhoto(page)
-  await expect(page.getByLabel('RUT o código del niño o niña')).toHaveValue('12345678-5')
+  await expect(page.getByLabel('RUT del apoderado')).toHaveValue('12345678-5')
+  await expect(page.getByLabel('RUT o código del niño o niña')).toHaveValue('')
   expect(calls.some(call => call.path.endsWith('/navidad_register_child'))).toBe(false)
 })
 
-test('the scanned beneficiary RUT takes the observed flow across territories', async ({ page }) => {
+test('the scanned guardian RUT takes the observed flow for a child with a provisional document', async ({ page }) => {
   await municipalSession(page, municipalSupervisor)
   await page.route('**/rest/v1/rpc/navidad_records_page', route => route.fulfill({ json: { total: 0, records: [] } }))
   await page.route('**/rest/v1/rpc/navidad_register_beneficiary', route => {
     const body = route.request().postDataJSON()
     expect(body).toMatchObject({
-      id_type: 'RUT', identity_number: '12345678-5', guardian_run: '2-7', territory: 'territorio-2',
+      id_type: 'PROVISORIO', identity_number: 'PX-0308', guardian_run: '12345678-5', territory: 'territorio-2',
     })
-    if (!body.duplicate_reason) return route.fulfill({ status: 400, json: { code: 'P0001', message: 'Ya existe una inscripción en otro territorio. Ingresa una justificación.' } })
+    if (!body.duplicate_reason) return route.fulfill({ status: 400, json: { code: 'P0001', message: 'El RUT del apoderado ya figura en otro territorio de esta campaña. Ingresa una justificación.' } })
     expect(body.duplicate_reason).toBe('Revisión territorial QA')
     return route.fulfill({ json: 'OBSERVADO' })
   })
   await page.goto('/?sector=territorio-2#inscripciones')
   await page.getByRole('button', { name: 'Nueva inscripción' }).click()
   const form = page.getByRole('dialog', { name: 'Nueva inscripción' })
-  await form.getByRole('button', { name: 'Escanear cédula del beneficiario' }).click()
+  await form.getByRole('button', { name: 'Escanear cédula del apoderado' }).click()
   await chooseQrPhoto(page)
-  await expect(form.getByLabel('RUT del beneficiario')).toHaveValue('12345678-5')
+  await expect(form.getByLabel('RUT del apoderado')).toHaveValue('12345678-5')
+  await form.getByRole('combobox', { name: 'Tipo de identificador' }).click()
+  await page.getByRole('option', { name: 'Documento provisorio' }).click()
+  await form.getByLabel('Número de documento provisorio del niño').fill('PX-0308')
   await form.getByLabel('Nombre completo').fill('Beneficiario QA')
   await form.getByLabel('Fecha de nacimiento').fill('2020-06-01')
   await form.getByLabel('Nombre del apoderado/a').fill('Tutor QA')
-  await form.getByLabel('RUN del tutor').fill('2-7')
   await form.getByRole('button', { name: 'Guardar inscripción' }).click()
   await form.getByLabel('Justificación de la inscripción duplicada').fill('Revisión territorial QA')
   await form.getByRole('button', { name: 'Guardar inscripción' }).click()
