@@ -22,8 +22,13 @@ test('initial summary, deduplication, totals and responsive layout', async ({ pa
   await page.screenshot({ path: `test-results/${testInfo.project.name}-summary.png`, fullPage: true })
   const scanner = page.getByRole('button', { name: 'Escanear cédula', exact: true })
   if (testInfo.project.name === 'mobile') expect((await scanner.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: () => new Promise(() => {}) })
+  })
   await scanner.click()
   await expect(page.getByRole('dialog', { name: 'Escanear cédula del tutor' })).toBeVisible()
+  const preview = await page.getByLabel('Vista previa de la cámara').boundingBox()
+  expect(preview?.height).toBeGreaterThan(240)
   await expect(page.getByLabel('RUN leído')).toBeVisible()
 })
 

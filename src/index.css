@@ -85,6 +85,8 @@ h1>span { color: #478791; }
 .page-heading p { font-size: 11px; color: var(--color-muted-foreground); margin-top: 9px; line-height: 1.7; }
 .export-button { background: white; font-size: 10px; height: 35px; padding: 0 12px; margin-top: 18px; box-shadow: 0 1px 2px #23323e04; }
 .export-button svg { width: 14px; }
+.tutor-camera-frame { position: relative; height: clamp(15rem, 55dvh, 35rem); overflow: hidden; border-radius: 10px; background: #111b22; }
+.tutor-camera-guide { position: absolute; inset: 22% 9%; pointer-events: none; border: 2px dashed #fffd; border-radius: 12px; box-shadow: 0 0 0 100vmax #06121826; }
 .overview-label { display: flex; align-items: center; gap: 11px; margin-bottom: 15px; }
 .overview-label h2 { font-size: 14px; font-weight: 600; letter-spacing: -.25px; }
 .demo-badge { font-size: 9px; padding: 3px 7px; color: #7a828b; border-color: #e2e7eb; background: #f0f3f5; }

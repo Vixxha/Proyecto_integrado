@@ -81,10 +81,14 @@ test('IPE registration requires justification for a cross-territory duplicate', 
   await expect(page.getByText('Inscripción observada. Quedó en la bandeja de revisión.')).toBeVisible()
 })
 
-test('the camera decodes a QR and stops after filling the tutor RUN', async ({ page }) => {
+function tutorQr() {
   const matrix = new QRCodeWriter().encode('https://example.invalid/card?RUN=12.345.678%2D5', BarcodeFormat.QR_CODE, 0, 0, new Map())
   const size = matrix.getWidth()
   const modules = Array.from({ length: size * size }, (_, index) => matrix.get(index % size, Math.floor(index / size)))
+  return { size, modules }
+}
+
+test('the camera decodes a QR and stops after filling the tutor RUN', async ({ page }) => {
   await page.addInitScript(({ modules, size }) => {
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
       value: async () => {
@@ -111,7 +115,7 @@ test('the camera decodes a QR and stops after filling the tutor RUN', async ({ p
         return stream
       },
     })
-  }, { modules, size })
+  }, tutorQr())
   await municipalSession(page, municipalSupervisor)
   await page.route('**/rest/v1/rpc/navidad_records_page', route => route.fulfill({ json: { total: 0, records: [] } }))
   await page.goto('/#inscripciones')
@@ -119,6 +123,35 @@ test('the camera decodes a QR and stops after filling the tutor RUN', async ({ p
   await page.getByRole('button', { name: 'Escanear cédula del tutor' }).click()
   await expect(page.getByLabel('RUN del tutor')).toHaveValue('12345678-5', { timeout: 10000 })
   await expect.poll(() => page.evaluate(() => (window as Window & { qrTestTrack: MediaStreamTrack }).qrTestTrack.readyState)).toBe('ended')
+})
+
+test('the scanner reads a photo when the camera is blocked', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      value: () => Promise.reject(new DOMException('Camera blocked', 'NotAllowedError')),
+    })
+  })
+  await mockBackend(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Escanear cédula', exact: true }).click()
+  await expect(page.getByText('La cámara está bloqueada.', { exact: false })).toBeVisible()
+  const encoded = await page.evaluate(({ modules, size }) => {
+    const scale = 8
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = size * scale
+    const context = canvas.getContext('2d')!
+    context.fillStyle = '#fff'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.fillStyle = '#000'
+    modules.forEach((enabled, index) => {
+      if (enabled) context.fillRect((index % size) * scale, Math.floor(index / size) * scale, scale, scale)
+    })
+    return canvas.toDataURL('image/png').split(',')[1]
+  }, tutorQr())
+  await page.getByLabel('Foto del código de la cédula').setInputFiles({
+    name: 'codigo.png', mimeType: 'image/png', buffer: Buffer.from(encoded, 'base64'),
+  })
+  await expect(page.getByLabel('RUN leído')).toHaveValue('12345678-5')
 })
 
 test('the representative can record a justified subsidiary collection', async ({ page }) => {
