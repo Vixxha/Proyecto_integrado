@@ -17,7 +17,7 @@ test('register, assign and deliver update the dashboard and persist on reload', 
   await page.getByRole('button', { name: 'Nueva inscripción' }).click()
   const dialog = page.getByRole('dialog', { name: 'Nueva inscripción' })
   const code = `DEMO-E2E-${testInfo.project.name}`
-  await dialog.getByLabel('Código del niño o niña').fill(code)
+  await dialog.getByLabel('RUT o código del niño o niña').fill(code)
   await dialog.getByLabel('Nombre completo').fill('Niña de prueba E2E')
   await dialog.getByLabel('Fecha de nacimiento').fill('2019-04-12')
   await dialog.getByLabel('Nombre del apoderado/a').fill('Apoderada de prueba E2E')
@@ -58,7 +58,7 @@ test('duplicate registration is rejected without counting the child again', asyn
   await page.goto('/#inscripciones')
   await page.getByRole('button', { name: 'Nueva inscripción' }).click()
   const dialog = page.getByRole('dialog', { name: 'Nueva inscripción' })
-  await dialog.getByLabel('Código del niño o niña').fill('norte-0')
+  await dialog.getByLabel('RUT o código del niño o niña').fill('norte-0')
   await dialog.getByLabel('Nombre completo').fill('Niño de prueba duplicado')
   await dialog.getByLabel('Fecha de nacimiento').fill('2015-06-15')
   await dialog.getByLabel('Nombre del apoderado/a').fill('Apoderado de prueba')

@@ -15,7 +15,7 @@ import { loadRemoteRecords } from '@/lib/supabase'
 import type { RecordsPage } from '@/lib/reports'
 import { deliverSubsidiary, registerBeneficiary } from '@/lib/municipal'
 import { normalizeRun } from '@/lib/identity'
-import { TutorScanner } from './tutor-scanner'
+import { IdentityScanDialog } from './tutor-scanner'
 
 export type OperationsSection = 'inscripciones' | 'asignacion' | 'entregas'
 export type View = 'resumen' | OperationsSection | 'observados' | 'compras' | 'usuarios'
@@ -43,6 +43,7 @@ export function OperationsView({ view, campaign, sector }: { view: OperationsSec
   const [message, setMessage] = useState('')
   const [registrationSector, setRegistrationSector] = useState<SectorId>(sector === 'todos' ? choices[0].id : sector)
   const [documentType, setDocumentType] = useState<'RUT' | 'IPE'>('RUT')
+  const [childId, setChildId] = useState('')
   const [tutorRun, setTutorRun] = useState('')
   const [tutorWithoutRun, setTutorWithoutRun] = useState(false)
   const [requiresJustification, setRequiresJustification] = useState(false)
@@ -94,9 +95,23 @@ export function OperationsView({ view, campaign, sector }: { view: OperationsSec
     setTutorRun('')
     setTutorWithoutRun(false)
     setDocumentType('RUT')
+    setChildId('')
     setRequiresJustification(false)
     setDialog(kind)
   }
+
+  function clearDuplicateNotice() {
+    if (requiresJustification) {
+      setRequiresJustification(false)
+      setError('')
+    }
+  }
+
+  function updateBeneficiaryId(value: string) {
+    setChildId(value)
+    clearDuplicateNotice()
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy || !canSubmit) return
@@ -105,7 +120,10 @@ export function OperationsView({ view, campaign, sector }: { view: OperationsSec
     setBusy(true); setError('')
     try {
       if (dialog === 'register') {
-        const registration = { campaign, sector: registrationSector, childId: field('childId'), name: field('name'), birthDate: field('birthDate'), guardian: field('guardian'), phone: field('phone'), address: field('address') }
+        const identity = field('childId')
+        const normalized = documentType === 'RUT' ? normalizeRun(identity) : null
+        if (municipal && documentType === 'RUT' && !normalized) throw new Error('Ingresa un RUT válido del beneficiario.')
+        const registration = { campaign, sector: registrationSector, childId: normalized ?? identity, name: field('name'), birthDate: field('birthDate'), guardian: field('guardian'), phone: field('phone'), address: field('address') }
         if (municipal) {
           if (!tutorWithoutRun && !normalizeRun(tutorRun)) throw new Error('Ingresa un RUN válido o confirma que el tutor no tiene RUN.')
           const result = await registerBeneficiary({ ...registration, documentType, tutorRun: tutorWithoutRun ? '' : tutorRun, tutorWithoutRun, justification: field('justification') })
@@ -133,7 +151,9 @@ export function OperationsView({ view, campaign, sector }: { view: OperationsSec
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : 'No se pudo guardar el cambio.'
       if (message.includes('en otro territorio')) setRequiresJustification(true)
-      setError(message)
+      setError(!municipal && /ya (está|estaba) inscrit/i.test(message)
+        ? message + ' Para registrar un duplicado como OBSERVADO, se debe activar el flujo municipal en Supabase.'
+        : message)
     }
     finally { setBusy(false) }
   }
@@ -154,16 +174,17 @@ export function OperationsView({ view, campaign, sector }: { view: OperationsSec
     </Card>
     <p className="operation-storage-note">{remote ? 'Cambios guardados en el proyecto conectado de Supabase.' : 'Datos ficticios. Los cambios de esta demo se guardan solo en este navegador.'}</p>
     <Dialog open={dialog !== null} onOpenChange={value => { if (!value && !busy) setDialog(null) }}><DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" onEscapeKeyDown={event => { if (busy) event.preventDefault() }} onPointerDownOutside={event => { if (busy) event.preventDefault() }}><DialogTitle className="text-lg font-semibold pr-6">{dialog === 'register' ? 'Nueva inscripción' : dialog === 'assign' ? 'Asignar regalo' : 'Registrar entrega'}</DialogTitle><DialogDescription className="mt-2 text-xs text-muted-foreground leading-relaxed">Campaña Navidad {campaign}. {selected ? `${selected.name || selected.childId}.` : municipal ? 'Ingresa los datos del beneficiario y su tutor.' : 'Ingresa datos ficticios para probar el sistema.'}</DialogDescription><form onSubmit={submit} className="operation-form"><fieldset disabled={busy} className="contents">{dialog === 'register' ? <>
-      {municipal && <label>Tipo de identificador<Select value={documentType} onValueChange={v => setDocumentType(v as 'RUT' | 'IPE')}><SelectTrigger aria-label="Tipo de identificador"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="RUT">RUT</SelectItem><SelectItem value="IPE">IPE</SelectItem></SelectContent></Select></label>}
-      <label>{municipal ? documentType + ' del beneficiario' : 'Código del niño o niña'}<Input name="childId" required maxLength={80} autoComplete="off" placeholder={municipal ? undefined : "DEMO-00001"} /></label>
+      {municipal && <label>Tipo de identificador<Select value={documentType} onValueChange={v => { setDocumentType(v as 'RUT' | 'IPE'); updateBeneficiaryId('') }}><SelectTrigger aria-label="Tipo de identificador"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="RUT">RUT</SelectItem><SelectItem value="IPE">IPE</SelectItem></SelectContent></Select></label>}
+      <label>{municipal ? documentType + ' del beneficiario' : 'RUT o código del niño o niña'}<Input name="childId" value={childId} onChange={e => updateBeneficiaryId(e.target.value)} required maxLength={80} autoComplete="off" /></label>
+      {documentType === 'RUT' && <IdentityScanDialog person="beneficiary" onRead={updateBeneficiaryId} />}
       <label>Nombre completo<Input name="name" required maxLength={160} autoComplete="off" /></label>
-      <div className="form-columns"><label>Fecha de nacimiento<Input name="birthDate" type="date" required min={`${Number(campaign) - 15}-01-01`} max={`${campaign}-12-31`} /></label><label>{municipal ? 'Territorio' : 'Sector'}<Select value={registrationSector} onValueChange={v => setRegistrationSector(v as SectorId)}><SelectTrigger aria-label="Sector de la inscripción"><SelectValue /></SelectTrigger><SelectContent>{choices.map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent></Select></label></div>
+      <div className="form-columns"><label>Fecha de nacimiento<Input name="birthDate" type="date" required min={`${Number(campaign) - 15}-01-01`} max={`${campaign}-12-31`} /></label><label>{municipal ? 'Territorio' : 'Sector'}<Select value={registrationSector} onValueChange={v => { setRegistrationSector(v as SectorId); clearDuplicateNotice() }}><SelectTrigger aria-label="Sector de la inscripción"><SelectValue /></SelectTrigger><SelectContent>{choices.map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent></Select></label></div>
       <label>Nombre del apoderado/a<Input name="guardian" required maxLength={160} autoComplete="off" /></label><div className="form-columns"><label>Teléfono (opcional)<Input name="phone" type="tel" maxLength={40} autoComplete="off" /></label><label>Dirección (opcional)<Input name="address" maxLength={240} autoComplete="off" /></label></div>
       {municipal && <>
         <label className="!flex-row items-center"><input type="checkbox" checked={tutorWithoutRun} onChange={e => setTutorWithoutRun(e.target.checked)} />El tutor no tiene RUN</label>
         {!tutorWithoutRun && <>
           <label>RUN del tutor<Input name="tutorRun" value={tutorRun} onChange={e => setTutorRun(e.target.value)} maxLength={16} autoComplete="off" required /></label>
-          <TutorScanner onRead={setTutorRun} />
+          <IdentityScanDialog onRead={setTutorRun} />
         </>}
         {requiresJustification && <label>Justificación de la inscripción duplicada<textarea name="justification" required maxLength={1000} className="min-h-20 rounded-md border p-2 text-sm" /></label>}
       </>}

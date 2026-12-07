@@ -154,18 +154,34 @@ export function TutorScanner({ onRead, startOpen = false }: { onRead: (run: stri
   </div>
 }
 
-export function TutorScanDialog() {
+export function IdentityScanDialog({ person = 'tutor', onRead }: {
+  person?: 'beneficiary' | 'tutor'
+  onRead?: (run: string) => void
+}) {
+  const [open, setOpen] = useState(false)
   const [run, setRun] = useState('')
-  return <Dialog onOpenChange={open => { if (!open) setRun('') }}>
+  const title = person === 'beneficiary' ? 'Escanear cédula del beneficiario' : 'Escanear cédula del tutor'
+  return <Dialog open={open} onOpenChange={value => { setOpen(value); if (!value) setRun('') }}>
     <DialogTrigger asChild>
-      <Button variant="outline" className="export-button tutor-scan-trigger"><Camera />Escanear cédula</Button>
+      <Button type="button" variant="outline" className={onRead ? 'h-11' : 'export-button tutor-scan-trigger'}>
+        <Camera />{onRead ? title : 'Escanear cédula'}
+      </Button>
     </DialogTrigger>
     <DialogContent className="w-[calc(100%_-_1rem)] max-w-4xl max-h-[calc(100dvh_-_1rem)] overflow-y-auto p-4 sm:p-6">
-      <DialogTitle className="text-lg font-semibold">Escanear cédula del tutor</DialogTitle>
-      <DialogDescription>Apunta al QR o PDF417 del reverso. El RUN se muestra aquí para que puedas revisarlo.</DialogDescription>
+      <DialogTitle className="text-lg font-semibold">{title}</DialogTitle>
+      <DialogDescription>{onRead
+        ? 'Apunta al QR o PDF417 del reverso para completar el RUN en el formulario.'
+        : 'Apunta al QR o PDF417 del reverso. El RUN se muestra aquí para que puedas revisarlo.'}</DialogDescription>
       <div className="operation-form !mt-4">
-        <TutorScanner onRead={setRun} startOpen />
-        <label>RUN leído<Input value={run} readOnly autoComplete="off" /></label>
+        <TutorScanner onRead={value => {
+          if (onRead) {
+            onRead(value)
+            setOpen(false)
+          } else {
+            setRun(value)
+          }
+        }} startOpen />
+        {!onRead && <label>RUN leído<Input value={run} readOnly autoComplete="off" /></label>}
       </div>
     </DialogContent>
   </Dialog>

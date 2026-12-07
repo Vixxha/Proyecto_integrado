@@ -88,6 +88,25 @@ function tutorQr() {
   return { size, modules }
 }
 
+async function chooseQrPhoto(page: Page) {
+  const encoded = await page.evaluate(({ modules, size }) => {
+    const scale = 8
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = size * scale
+    const context = canvas.getContext('2d')!
+    context.fillStyle = '#fff'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.fillStyle = '#000'
+    modules.forEach((enabled, index) => {
+      if (enabled) context.fillRect((index % size) * scale, Math.floor(index / size) * scale, scale, scale)
+    })
+    return canvas.toDataURL('image/png').split(',')[1]
+  }, tutorQr())
+  await page.getByLabel('Foto del código de la cédula').setInputFiles({
+    name: 'codigo.png', mimeType: 'image/png', buffer: Buffer.from(encoded, 'base64'),
+  })
+}
+
 test('the camera decodes a QR and stops after filling the tutor RUN', async ({ page }) => {
   await page.addInitScript(({ modules, size }) => {
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
@@ -135,23 +154,46 @@ test('the scanner reads a photo when the camera is blocked', async ({ page }) =>
   await page.goto('/')
   await page.getByRole('button', { name: 'Escanear cédula', exact: true }).click()
   await expect(page.getByText('La cámara está bloqueada.', { exact: false })).toBeVisible()
-  const encoded = await page.evaluate(({ modules, size }) => {
-    const scale = 8
-    const canvas = document.createElement('canvas')
-    canvas.width = canvas.height = size * scale
-    const context = canvas.getContext('2d')!
-    context.fillStyle = '#fff'
-    context.fillRect(0, 0, canvas.width, canvas.height)
-    context.fillStyle = '#000'
-    modules.forEach((enabled, index) => {
-      if (enabled) context.fillRect((index % size) * scale, Math.floor(index / size) * scale, scale, scale)
-    })
-    return canvas.toDataURL('image/png').split(',')[1]
-  }, tutorQr())
-  await page.getByLabel('Foto del código de la cédula').setInputFiles({
-    name: 'codigo.png', mimeType: 'image/png', buffer: Buffer.from(encoded, 'base64'),
-  })
+  await chooseQrPhoto(page)
   await expect(page.getByLabel('RUN leído')).toHaveValue('12345678-5')
+})
+
+test('the beneficiary card fills its RUT on the existing registration form', async ({ page }) => {
+  const { calls } = await mockBackend(page)
+  await page.goto('/#inscripciones')
+  await page.getByRole('button', { name: 'Nueva inscripción' }).click()
+  await page.getByRole('button', { name: 'Escanear cédula del beneficiario' }).click()
+  await chooseQrPhoto(page)
+  await expect(page.getByLabel('RUT o código del niño o niña')).toHaveValue('12345678-5')
+  expect(calls.some(call => call.path.endsWith('/navidad_register_child'))).toBe(false)
+})
+
+test('the scanned beneficiary RUT takes the observed flow across territories', async ({ page }) => {
+  await municipalSession(page, municipalSupervisor)
+  await page.route('**/rest/v1/rpc/navidad_records_page', route => route.fulfill({ json: { total: 0, records: [] } }))
+  await page.route('**/rest/v1/rpc/navidad_register_beneficiary', route => {
+    const body = route.request().postDataJSON()
+    expect(body).toMatchObject({
+      id_type: 'RUT', identity_number: '12345678-5', guardian_run: '2-7', territory: 'territorio-2',
+    })
+    if (!body.duplicate_reason) return route.fulfill({ status: 400, json: { code: 'P0001', message: 'Ya existe una inscripción en otro territorio. Ingresa una justificación.' } })
+    expect(body.duplicate_reason).toBe('Revisión territorial QA')
+    return route.fulfill({ json: 'OBSERVADO' })
+  })
+  await page.goto('/?sector=territorio-2#inscripciones')
+  await page.getByRole('button', { name: 'Nueva inscripción' }).click()
+  const form = page.getByRole('dialog', { name: 'Nueva inscripción' })
+  await form.getByRole('button', { name: 'Escanear cédula del beneficiario' }).click()
+  await chooseQrPhoto(page)
+  await expect(form.getByLabel('RUT del beneficiario')).toHaveValue('12345678-5')
+  await form.getByLabel('Nombre completo').fill('Beneficiario QA')
+  await form.getByLabel('Fecha de nacimiento').fill('2020-06-01')
+  await form.getByLabel('Nombre del apoderado/a').fill('Tutor QA')
+  await form.getByLabel('RUN del tutor').fill('2-7')
+  await form.getByRole('button', { name: 'Guardar inscripción' }).click()
+  await form.getByLabel('Justificación de la inscripción duplicada').fill('Revisión territorial QA')
+  await form.getByRole('button', { name: 'Guardar inscripción' }).click()
+  await expect(page.getByText('Inscripción observada. Quedó en la bandeja de revisión.')).toBeVisible()
 })
 
 test('the representative can record a justified subsidiary collection', async ({ page }) => {
