@@ -9,7 +9,10 @@ test('initial summary, deduplication, totals and responsive layout', async ({ pa
   await expect(page.getByTestId('assigned')).toHaveText('11.520')
   await expect(page.getByTestId('pending')).toHaveText('3.180')
   await expect(page.getByTestId('delivered')).toHaveText('8.340')
-  await expect(page.getByText('Vista de demostración', { exact: true })).toBeVisible()
+  const streetMap = page.getByRole('region', { name: 'Mapa de calles de San Joaquín con sectores ilustrativos' })
+  await expect(streetMap.locator('.leaflet-tile-loaded').first()).toBeVisible()
+  await expect(streetMap.getByRole('link', { name: 'OpenStreetMap' })).toBeVisible()
+  await expect(streetMap.getByRole('button', { name: /Seleccionar sector/ })).toHaveCount(6)
   await expect(page.getByRole('row').filter({ hasText: 'Sur' })).toHaveCount(1)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   const map = await page.locator('.map-card').boundingBox()
@@ -17,6 +20,11 @@ test('initial summary, deduplication, totals and responsive layout', async ({ pa
   if (testInfo.project.name === 'desktop') expect(chart!.x).toBeGreaterThan(map!.x + map!.width)
   else expect(chart!.y).toBeGreaterThan(map!.y + map!.height)
   await page.screenshot({ path: `test-results/${testInfo.project.name}-summary.png`, fullPage: true })
+  const scanner = page.getByRole('button', { name: 'Escanear cédula', exact: true })
+  if (testInfo.project.name === 'mobile') expect((await scanner.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+  await scanner.click()
+  await expect(page.getByRole('dialog', { name: 'Escanear cédula del tutor' })).toBeVisible()
+  await expect(page.getByLabel('RUN leído')).toBeVisible()
 })
 
 test('sector filter synchronizes metrics, chart, weekly series and table', async ({ page }) => {
@@ -38,6 +46,15 @@ test('sector filter synchronizes metrics, chart, weekly series and table', async
 })
 
 test('map selection applies to the entire dashboard and can be cleared', async ({ page }) => {
+  const loadedTiles = page.locator('.leaflet-tile-loaded')
+  await expect(loadedTiles.first()).toBeVisible()
+  const initialTileUrl = new URL((await loadedTiles.first().getAttribute('src'))!)
+  const initialZoom = Number(initialTileUrl.pathname.split('/')[1])
+  const tilesAt = (zoom: number) => page.locator(`.leaflet-tile-loaded[src^="https://tile.openstreetmap.org/${zoom}/"]`)
+  await page.getByRole('button', { name: 'Acercar mapa' }).click()
+  await expect(tilesAt(initialZoom + 1).first()).toBeVisible()
+  await page.getByRole('button', { name: 'Centrar mapa' }).click()
+  await expect(tilesAt(initialZoom).first()).toBeVisible()
   await page.getByRole('button', { name: 'Seleccionar sector Centro, 400 pendientes' }).click()
   await expect(page.getByTestId('pending')).toHaveText('400')
   await expect(page.getByRole('combobox', { name: 'Sector', exact: true })).toContainText('Centro')
@@ -46,6 +63,14 @@ test('map selection applies to the entire dashboard and can be cleared', async (
   await page.getByRole('button', { name: 'Quitar filtro de sector' }).click()
   await expect(page.getByTestId('map-detail')).toHaveCount(0)
   await expect(page.getByTestId('enrolled')).toHaveText('12.840')
+})
+
+test('sectors stay selectable when the street map is unavailable', async ({ page }) => {
+  await page.route('https://tile.openstreetmap.org/**', route => route.abort())
+  await page.reload()
+  await expect(page.getByText('No se pudieron cargar las calles.', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: 'Seleccionar sector Centro, 400 pendientes' }).click()
+  await expect(page.getByTestId('pending')).toHaveText('400')
 })
 
 test('campaign updates all sections and survives refresh', async ({ page }) => {

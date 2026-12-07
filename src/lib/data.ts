@@ -1,24 +1,28 @@
 export const CAMPAIGNS = ['2026', '2025'] as const
-export type Campaign = typeof CAMPAIGNS[number]
-export type SectorId = 'centro' | 'norte' | 'sur' | 'oriente' | 'poniente' | 'cordillera'
+export type Campaign = `20${number}`
+type LegacySectorId = 'centro' | 'norte' | 'sur' | 'oriente' | 'poniente' | 'cordillera'
+export type TerritoryId = `territorio-${1 | 2 | 3 | 4 | 5 | 6 | 7}`
+export type SectorId = LegacySectorId | TerritoryId
 export type SectorFilter = SectorId | 'todos'
+export const TERRITORIES = ([1, 2, 3, 4, 5, 6, 7] as const).map(n => ({ id: `territorio-${n}` as const, name: `Territorio ${n}` }))
 
 // All boundaries and counts are illustrative, not official municipal data.
-export const SECTORS: { id: SectorId; name: string; short: string; points: number[][]; label: number[] }[] = [
+export const SECTORS: { id: LegacySectorId; name: string; short: string; points: number[][]; label: number[] }[] = [
   { id: 'norte', name: 'Norte', short: 'Norte', points: [[315,75],[452,58],[489,146],[390,166],[305,142]], label: [394,113] },
   { id: 'centro', name: 'Centro', short: 'Centro', points: [[305,142],[390,166],[489,146],[510,249],[396,263],[294,231]], label: [403,207] },
   { id: 'oriente', name: 'Oriente', short: 'Oriente', points: [[452,58],[548,84],[610,153],[618,229],[510,249],[489,146]], label: [549,170] },
   { id: 'poniente', name: 'Poniente', short: 'Poniente', points: [[305,142],[294,231],[396,263],[374,350],[273,329],[246,236]], label: [321,276] },
-  { id: 'sur', name: 'Sur', short: 'Sur', points: [[396,263],[510,249],[552,334],[502,412],[374,399],[374,350]], label: [452,337] },
+  { id: 'sur', name: 'Sur', short: 'Sur', points: [[396,263],[510,249],[552,334],[502,412],[374,399],[374,350]], label: [452,365] },
   { id: 'cordillera', name: 'Cordillera', short: 'Cordillera', points: [[618,229],[671,277],[633,370],[555,421],[502,412],[552,334],[510,249]], label: [593,323] },
 ]
 
-export interface Registration { campaign: Campaign; childId: string; sector: SectorId; name?: string; birthDate?: string; guardian?: string; phone?: string; address?: string }
+export interface Registration { campaign: Campaign; childId: string; sector: SectorId; name?: string; birthDate?: string; guardian?: string; phone?: string; address?: string; tutorWithoutRun?: boolean }
 export interface Gift { id: string; campaign: Campaign; childId: string; sector: SectorId; deliveredAt: string | null; giftName?: string; recipient?: string }
 export interface SystemData { registrations: Registration[]; gifts: Gift[] }
-export interface SectorSummary { id: SectorId; name: string; enrolled: number; assigned: number; delivered: number; pending: number; progress: number }
+export interface AgeGroups { age03: number; age47: number; age810: number; other: number }
+export interface SectorSummary { id: SectorId; name: string; enrolled: number; assigned: number; delivered: number; pending: number; progress: number; purchased?: number | null; ages?: AgeGroups }
 
-const FIXTURES: Record<SectorId, [number, number, number]> = {
+const FIXTURES: Record<LegacySectorId, [number, number, number]> = {
   centro: [2450, 2300, 1900], norte: [2180, 2020, 1640], sur: [2640, 2380, 1590],
   oriente: [1960, 1730, 1150], poniente: [2230, 1950, 1410], cordillera: [1380, 1140, 650],
 }
@@ -36,7 +40,7 @@ function createDemoData() {
       const [enrolled, assigned, delivered] = FIXTURES[sector].map(n => Math.round(n * factor))
       for (let i = 0; i < enrolled; i++) {
         const childId = `${sector}-${i}`
-        const registration: Registration = { campaign, childId, sector, name: `Niño/a de prueba ${i + 1} · ${sector}`, birthDate: `${2015 + i % 10}-06-15`, guardian: `Apoderado/a de prueba ${i + 1}`, phone: '', address: `Dirección ficticia ${i + 1}, La Florida` }
+        const registration: Registration = { campaign, childId, sector, name: `Niño/a de prueba ${i + 1} · ${sector}`, birthDate: `${2015 + i % 10}-06-15`, guardian: `Apoderado/a de prueba ${i + 1}`, phone: '', address: `Dirección ficticia ${i + 1}, San Joaquín` }
         registrations.push(registration)
         // Deliberately repeated applications exercise per-campaign deduplication.
         if (i % 120 === 0) registrations.push({ ...registration })

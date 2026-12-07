@@ -1,4 +1,6 @@
-# Sistema de Navidad de La Florida
+# Sistema de Navidad de San Joaquín
+
+Ver [operación municipal y activación en Supabase](docs/MUNICIPAL.md) para los territorios, perfiles de acceso y flujos municipales.
 
 Aplicación municipal para administrar inscripciones, asignaciones y entregas de regalos navideños. React, TypeScript, Tailwind CSS v4, componentes shadcn/ui sobre Radix, Recharts, Supabase y exportación ExcelJS.
 
@@ -52,7 +54,7 @@ La aplicación no depende de archivos dotenv ni de variables de compilación par
 - mode: supabase para el sistema conectado o demo para pruebas locales deliberadas.
 - supabaseUrl: la dirección HTTPS del proyecto.
 - supabasePublishableKey: clave pública del navegador, formato sb_publishable_.
-- googleMapsApiKey: opcional; sin ella se mantiene el mapa ilustrativo.
+- googleMapsApiKey: opcional. Con una clave válida se usa Google Maps. Por defecto se muestran las calles de OpenStreetMap con los sectores ilustrativos superpuestos.
 
 La URL y la clave pública son visibles en cualquier aplicación web que usa Supabase. No son contraseñas ni conceden acceso administrativo. La protección de los datos se aplica en Supabase Auth, RLS, los perfiles del equipo y los permisos de tablas y funciones. No colocar aquí claves secretas, service_role, contraseñas ni tokens personales.
 

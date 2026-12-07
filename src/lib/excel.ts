@@ -1,27 +1,29 @@
 import type { Campaign, SectorFilter, SystemData } from './data'
-import { SECTORS, summarize } from './data'
-import type { DashboardSummary } from './reports'
+import { SECTORS, TERRITORIES, summarize } from './data'
+import { reportSummary, type DashboardSummary } from './reports'
 
 // Loaded only when exporting; ExcelJS is not part of the initial dashboard chunk.
 export async function createSummaryWorkbook(campaign: Campaign, sector: SectorFilter, source: SystemData, report?: DashboardSummary) {
   const { default: ExcelJS } = await import('exceljs')
   const workbook = new ExcelJS.Workbook()
-  workbook.creator = 'Municipalidad de La Florida'
-  workbook.subject = 'Resumen de regalos de Navidad — datos ficticios'
+  workbook.creator = 'Municipalidad de San Joaquín'
+  workbook.subject = report?.municipal ? 'Resumen municipal de regalos de Navidad' : 'Resumen de regalos de Navidad — datos ficticios'
   workbook.created = new Date()
   workbook.calcProperties.fullCalcOnLoad = true
   const { sectors, totals, weeks } = report ?? summarize(campaign, sector, source)
+  const area = sector === 'todos' ? report?.municipal ? 'Todos los territorios' : 'Todos los sectores'
+    : [...SECTORS, ...TERRITORIES].find(s => s.id === sector)?.name ?? sector
   const sheet = workbook.addWorksheet('Resumen', { properties: { tabColor: { argb: 'FF125B68' } }, views: [{ showGridLines: false }] })
   sheet.columns = [{ width: 20 }, { width: 18 }, { width: 17 }, { width: 17 }, { width: 17 }, { width: 18 }]
-  sheet.getCell('A2').value = 'Regalos de Navidad · La Florida'
+  sheet.getCell('A2').value = 'Regalos de Navidad · San Joaquín'
   sheet.getCell('A2').font = { name: 'Aptos', size: 18, bold: true, color: { argb: 'FF125B68' } }
   sheet.getCell('A4').value = 'Campaña'
   sheet.getCell('B4').value = Number(campaign)
-  sheet.getCell('C4').value = 'Sector'
-  sheet.getCell('D4').value = sector === 'todos' ? 'Todos los sectores' : SECTORS.find(s => s.id === sector)!.name
-  sheet.getCell('A5').value = 'Fuente: datos ficticios de demostración. No son registros municipales reales.'
+  sheet.getCell('C4').value = report?.municipal ? 'Territorio' : 'Sector'
+  sheet.getCell('D4').value = area
+  sheet.getCell('A5').value = report?.municipal ? 'Fuente: registros municipales de la campaña.' : 'Fuente: datos ficticios de demostración. No son registros municipales reales.'
   sheet.getCell('A5').font = { name: 'Aptos', size: 10, color: { argb: 'FF73808C' } }
-  const headers = ['Sector', 'Niños inscritos', 'Asignados', 'Pendientes', 'Entregados', 'Avance']
+  const headers = [report?.municipal ? 'Territorio' : 'Sector', 'Niños inscritos', 'Asignados', 'Pendientes', 'Entregados', 'Avance']
   const header = sheet.getRow(7)
   header.values = headers
   styleHeader(header)
@@ -54,7 +56,7 @@ export async function createSummaryWorkbook(campaign: Campaign, sector: SectorFi
   weekly.columns = [{ width: 22 }, { width: 22 }]
   weekly.getCell('A2').value = 'Entregas por semana'
   weekly.getCell('A2').font = sheet.getCell('A2').font
-  weekly.getCell('A4').value = `Campaña ${campaign}. ${sector === 'todos' ? 'Todos los sectores' : SECTORS.find(s => s.id === sector)!.name}. Datos ficticios.`
+  weekly.getCell('A4').value = `Campaña ${campaign}. ${area}.${report?.municipal ? '' : ' Datos ficticios.'}`
   weekly.getRow(6).values = ['Semana de inicio', 'Regalos entregados']
   styleHeader(weekly.getRow(6))
   weeks.forEach((w, index) => {
@@ -88,12 +90,40 @@ export async function createSummaryWorkbook(campaign: Campaign, sector: SectorFi
 
 export async function downloadSummary(campaign: Campaign, sector: SectorFilter, source: SystemData, report?: DashboardSummary) {
   const workbook = await createSummaryWorkbook(campaign, sector, source, report)
+  await downloadWorkbook(workbook, `resumen-navidad-${campaign}-${sector}${report?.municipal ? '' : '-demo'}.xlsx`)
+}
+
+export async function downloadContraloria(campaign: Campaign, sector: SectorFilter, source: SystemData) {
+  const { loadAuditReport } = await import('./municipal')
+  const audit = await loadAuditReport(campaign, sector)
+  const report = reportSummary(audit.overview, campaign, sector)
+  const workbook = await createSummaryWorkbook(campaign, sector, source, report)
+  const territoryName = (id: string) => TERRITORIES.find(territory => territory.id === id)?.name ?? id
+  const groups = workbook.addWorksheet('Tramos de edad')
+  groups.columns = [{ width: 22 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }]
+  groups.addRow(['Territorio', '0–3 años', '4–7 años', '8–10 años', 'Otros'])
+  report.sectors.forEach(row => groups.addRow([row.name, row.ages?.age03, row.ages?.age47, row.ages?.age810, row.ages?.other]))
+  const purchases = workbook.addWorksheet('Compras')
+  purchases.columns = [{ width: 22 }, { width: 30 }, { width: 15, style: { numFmt: 'dd/mm/yyyy' } }, { width: 15 }]
+  purchases.addRow(['Territorio', 'Referencia', 'Fecha', 'Cantidad'])
+  audit.purchases.forEach(row => purchases.addRow([territoryName(row.territory), row.reference, new Date(`${row.date}T12:00:00Z`), row.quantity]))
+  const events = workbook.addWorksheet('Auditoría')
+  events.columns = [{ width: 25, style: { numFmt: 'dd/mm/yyyy hh:mm:ss' } }, { width: 40 }, { width: 42 }, { width: 22 }]
+  events.addRow(['Fecha y hora UTC', 'Usuario', 'Acción', 'Territorio'])
+  audit.audit.forEach(row => events.addRow([new Date(row.happened_at), row.actor_id, row.action, territoryName(row.territory_id)]))
+  events.addRow([])
+  events.addRow(['Generado UTC', new Date(audit.generatedAt)])
+  events.addRow(['Eventos incluidos', audit.audit.length, 'Eventos del período', audit.auditTotal])
+  await downloadWorkbook(workbook, `contraloria-navidad-${campaign}-${sector}.xlsx`)
+}
+
+async function downloadWorkbook(workbook: import('exceljs').Workbook, filename: string) {
   const bytes = await workbook.xlsx.writeBuffer()
   const blob = new Blob([new Uint8Array(bytes)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = `resumen-navidad-${campaign}-${sector}-demo.xlsx`
+  anchor.download = filename
   anchor.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

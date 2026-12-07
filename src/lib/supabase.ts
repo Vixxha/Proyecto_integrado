@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import { publicConfig } from '@/config/public'
 import { CAMPAIGNS, type Campaign, type Registration, type SectorFilter } from './data'
 import type { RemoteReports, RecordsPage } from './reports'
+import type { MunicipalAccess } from './municipal'
 
 const url = publicConfig.supabaseUrl.trim()
 const key = publicConfig.supabasePublishableKey.trim()
@@ -19,22 +20,30 @@ export const supabase = publicConfig.mode === 'supabase' && !configurationError 
   auth: { flowType: 'pkce', detectSessionInUrl: false, persistSession: true, autoRefreshToken: true },
 }) : null
 
-export async function loadRemoteDashboard(): Promise<RemoteReports> {
+export async function loadMunicipalAccess() {
+  const { data, error } = await supabase!.rpc('navidad_access')
+  if (error?.code === 'PGRST202') return undefined
+  if (error) throw new Error(error.message)
+  return data as MunicipalAccess | null
+}
+
+export async function loadRemoteDashboard(municipal = false): Promise<RemoteReports> {
   if (!supabase) throw new Error('Supabase is not configured.')
-  const { data, error } = await supabase.rpc('navidad_dashboard')
+  const { data, error } = await supabase.rpc(municipal ? 'navidad_municipal_overview' : 'navidad_dashboard')
   if (error) throw new Error(error.message)
   const reports = data as unknown as RemoteReports
-  for (const campaign of CAMPAIGNS) {
+  for (const campaign of municipal ? Object.keys(reports ?? {}) as Campaign[] : CAMPAIGNS) {
     if (!Array.isArray(reports?.[campaign]?.sectors) || !Array.isArray(reports?.[campaign]?.deliveries)) throw new Error('El resumen recibido no es válido.')
   }
   return reports
 }
 
-export async function loadRemoteRecords(campaign: Campaign, sector: SectorFilter, query: string, status: string, assignedOnly: boolean, page: number, signal?: AbortSignal): Promise<RecordsPage> {
+export async function loadRemoteRecords(campaign: Campaign, sector: SectorFilter, query: string, status: string, assignedOnly: boolean, page: number, signal?: AbortSignal, municipal = false): Promise<RecordsPage> {
   if (!supabase) throw new Error('Supabase is not configured.')
   const request = supabase.rpc('navidad_records_page', {
     p_campaign: campaign, p_sector: sector === 'todos' ? null : sector, p_query: query.trim(),
     p_status: status, p_assigned_only: assignedOnly, p_limit: 15, p_offset: page * 15,
+    ...(municipal ? { p_municipal: true } : {}),
   })
   const { data, error } = await (signal ? request.abortSignal(signal) : request)
   if (error) throw new Error(error.message)

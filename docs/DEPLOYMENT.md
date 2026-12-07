@@ -41,7 +41,7 @@ Iniciar y completar el acceso desde el mismo navegador y origen. Si falta el ver
 
 Para probar la compilación local, ejecutar npm run build y definir PLAYWRIGHT_PREVIEW=1 al ejecutar npm run test:e2e. Las pruebas simulan Google y no certifican el inicio real desde el dominio publicado.
 
-La clave de Google Maps es opcional. Sin ella se utiliza el mapa ilustrativo. Para un dominio propio, seguir los registros DNS y la activación HTTPS indicados por Netlify.
+La clave de Google Maps es opcional. Por defecto el mapa utiliza OpenStreetMap con los sectores ilustrativos superpuestos. Para un dominio propio, seguir los registros DNS y la activación HTTPS indicados por Netlify.
 
 ## Verificación
 

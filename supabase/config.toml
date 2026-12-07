@@ -1,0 +1,8 @@
+project_id = "navidad-san-joaquin"
+
+[auth]
+enable_signup = false
+
+[functions.municipal-accounts]
+# The function verifies the bearer JWT with Supabase Auth before using privileged credentials.
+verify_jwt = false

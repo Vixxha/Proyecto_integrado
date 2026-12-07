@@ -8,18 +8,31 @@ import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { SECTORS, number, type Campaign, type Registration, type SectorFilter, type SectorId } from '@/lib/data'
+import { SECTORS, TERRITORIES, number, type Campaign, type Registration, type SectorFilter, type SectorId } from '@/lib/data'
 import { uniqueRegistrations } from '@/lib/operations'
 import { useSystem } from '@/lib/system-context'
 import { loadRemoteRecords } from '@/lib/supabase'
 import type { RecordsPage } from '@/lib/reports'
+import { deliverSubsidiary, registerBeneficiary } from '@/lib/municipal'
+import { normalizeRun } from '@/lib/identity'
+import { TutorScanner } from './tutor-scanner'
 
-export type View = 'resumen' | 'inscripciones' | 'asignacion' | 'entregas'
-export const VIEW_LABELS: Record<View, string> = { resumen: 'Resumen', inscripciones: 'Inscripciones', asignacion: 'Asignación de regalos', entregas: 'Entregas' }
+export type OperationsSection = 'inscripciones' | 'asignacion' | 'entregas'
+export type View = 'resumen' | OperationsSection | 'observados' | 'compras' | 'usuarios'
+export const VIEW_LABELS: Record<View, string> = {
+  resumen: 'Resumen', inscripciones: 'Inscripciones', asignacion: 'Asignación de regalos', entregas: 'Entregas',
+  observados: 'Registros observados', compras: 'Compras', usuarios: 'Usuarios',
+}
 const PAGE_SIZE = 15
 
-export function OperationsView({ view, campaign, sector }: { view: Exclude<View, 'resumen'>; campaign: Campaign; sector: SectorFilter }) {
-  const { source, revision, register, assign, deliver, canWrite, remote } = useSystem()
+export function OperationsView({ view, campaign, sector }: { view: OperationsSection; campaign: Campaign; sector: SectorFilter }) {
+  const { source, revision, register, assign, deliver, canWrite, remote, access, refresh } = useSystem()
+  const municipal = Boolean(access)
+  const choices = municipal ? TERRITORIES.filter(t => !access?.territory || t.id === access.territory) : SECTORS
+  const canRegister = access ? access.permissions.includes('register') : canWrite
+  const canAssign = access ? access.permissions.includes('assign') : canWrite
+  const canDeliver = access ? access.permissions.includes('deliver') : canWrite
+  const canSubsidy = access?.permissions.includes('subsidy')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(0)
   const [status, setStatus] = useState('todos')
@@ -28,7 +41,11 @@ export function OperationsView({ view, campaign, sector }: { view: Exclude<View,
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
-  const [registrationSector, setRegistrationSector] = useState<SectorId>(sector === 'todos' ? 'centro' : sector)
+  const [registrationSector, setRegistrationSector] = useState<SectorId>(sector === 'todos' ? choices[0].id : sector)
+  const [documentType, setDocumentType] = useState<'RUT' | 'IPE'>('RUT')
+  const [tutorRun, setTutorRun] = useState('')
+  const [tutorWithoutRun, setTutorWithoutRun] = useState(false)
+  const [requiresJustification, setRequiresJustification] = useState(false)
   const [remotePage, setRemotePage] = useState<RecordsPage>({ total: 0, records: [] })
   const [recordsLoading, setRecordsLoading] = useState(remote)
   const [listError, setListError] = useState('')
@@ -40,7 +57,7 @@ export function OperationsView({ view, campaign, sector }: { view: Exclude<View,
     let active = true
     const controller = new AbortController()
     setRecordsLoading(true); setListError('')
-    loadRemoteRecords(campaign, sector, debouncedQuery, status, view === 'entregas', page, controller.signal).then(result => {
+    loadRemoteRecords(campaign, sector, debouncedQuery, status, view === 'entregas', page, controller.signal, municipal).then(result => {
       if (!active) return
       const lastPage = Math.max(0, Math.ceil(result.total / PAGE_SIZE) - 1)
       if (page > lastPage) { setPage(lastPage); return }
@@ -48,7 +65,7 @@ export function OperationsView({ view, campaign, sector }: { view: Exclude<View,
     }).catch(caught => { if (active) setListError(caught instanceof Error ? caught.message : 'No se pudieron cargar los registros.') })
       .finally(() => { if (active) setRecordsLoading(false) })
     return () => { active = false; controller.abort() }
-  }, [remote, campaign, sector, debouncedQuery, status, view, page, revision, reload])
+  }, [remote, campaign, sector, debouncedQuery, status, view, page, revision, reload, municipal])
   const localGifts = useMemo(() => new Map(source.gifts.filter(g => g.campaign === campaign).map(g => [g.childId, g])), [source, campaign])
   const gifts = useMemo(() => remote ? new Map(remotePage.records.filter(row => row.gift).map(row => [row.registration.childId, row.gift!] as const)) : localGifts, [remote, remotePage, localGifts])
   const records = useMemo(() => uniqueRegistrations(source).filter(r => {
@@ -68,36 +85,61 @@ export function OperationsView({ view, campaign, sector }: { view: Exclude<View,
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Santiago' }).format(new Date())
   const defaultDate = today.startsWith(campaign) ? today : `${campaign}-12-20`
   const dateText = (date: string) => new Intl.DateTimeFormat('es-CL', { timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`))
+  const subsidiary = municipal && selected?.tutorWithoutRun === true
+  const canSubmit = dialog === 'register' ? canRegister : dialog === 'assign' ? canAssign : canDeliver && (!subsidiary || canSubsidy)
 
   function open(kind: 'register' | 'assign' | 'deliver', registration: Registration | null = null) {
     setError(''); setMessage(''); setSelected(registration)
-    setRegistrationSector(sector === 'todos' ? 'centro' : sector)
+    setRegistrationSector(choices.find(t => t.id === sector)?.id ?? choices[0].id)
+    setTutorRun('')
+    setTutorWithoutRun(false)
+    setDocumentType('RUT')
+    setRequiresJustification(false)
     setDialog(kind)
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || !canWrite) return
+    if (busy || !canSubmit) return
     const form = new FormData(event.currentTarget)
     const field = (name: string) => String(form.get(name) || '').trim()
     setBusy(true); setError('')
     try {
       if (dialog === 'register') {
-        await register({ campaign, sector: registrationSector, childId: field('childId'), name: field('name'), birthDate: field('birthDate'), guardian: field('guardian'), phone: field('phone'), address: field('address') })
-        setMessage('Inscripción guardada. El niño o niña ya aparece en el resumen de su sector.')
+        const registration = { campaign, sector: registrationSector, childId: field('childId'), name: field('name'), birthDate: field('birthDate'), guardian: field('guardian'), phone: field('phone'), address: field('address') }
+        if (municipal) {
+          if (!tutorWithoutRun && !normalizeRun(tutorRun)) throw new Error('Ingresa un RUN válido o confirma que el tutor no tiene RUN.')
+          const result = await registerBeneficiary({ ...registration, documentType, tutorRun: tutorWithoutRun ? '' : tutorRun, tutorWithoutRun, justification: field('justification') })
+          await refresh(true)
+          setMessage(result === 'OBSERVADO' ? 'Inscripción observada. Quedó en la bandeja de revisión.' : 'Inscripción guardada en el territorio.')
+        } else {
+          await register(registration)
+          setMessage('Inscripción guardada. El niño o niña ya aparece en el resumen de su sector.')
+        }
       } else if (dialog === 'assign' && selected) {
         await assign(campaign, selected.childId, field('giftName'))
         setMessage('Regalo asignado. Se sumó a los pendientes de entrega.')
       } else if (dialog === 'deliver' && selected) {
-        await deliver(gifts.get(selected.childId)!.id, field('recipient'), field('date'))
+        const gift = gifts.get(selected.childId)
+        if (!gift) throw new Error('El regalo ya no está disponible. Actualiza los registros.')
+        if (subsidiary) {
+          await deliverSubsidiary(gift.id, field('date'), field('justification'))
+          await refresh(true)
+        } else {
+          await deliver(gift.id, field('recipient'), field('date'))
+        }
         setMessage('Entrega registrada. El regalo ya no está pendiente.')
       }
       setDialog(null)
-    } catch (caught) { setError(caught instanceof Error ? caught.message : 'No se pudo guardar el cambio.') }
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : 'No se pudo guardar el cambio.'
+      if (message.includes('en otro territorio')) setRequiresJustification(true)
+      setError(message)
+    }
     finally { setBusy(false) }
   }
 
   return <section className="operations-section" aria-label={VIEW_LABELS[view]} aria-busy={recordsLoading}>
-    <div className="operation-heading"><div><h2>{VIEW_LABELS[view]}</h2><p>{view === 'inscripciones' ? 'Un registro por niño y campaña, para que nadie se cuente dos veces.' : view === 'asignacion' ? 'Asigna un regalo a cada niño inscrito y prepara las próximas entregas.' : 'Registra cada entrega y mantén los pendientes al día.'}</p></div>{view === 'inscripciones' && <Button onClick={() => open('register')} disabled={!canWrite}><Plus />Nueva inscripción</Button>}</div>
+    <div className="operation-heading"><div><h2>{VIEW_LABELS[view]}</h2><p>{view === 'inscripciones' ? 'Inscribe beneficiarios en la campaña navideña.' : view === 'asignacion' ? 'Asigna un regalo a cada niño inscrito y prepara las próximas entregas.' : 'Registra cada entrega y mantén los pendientes al día.'}</p></div>{view === 'inscripciones' && <Button onClick={() => open('register')} disabled={!canRegister}><Plus />Nueva inscripción</Button>}</div>
     {message && <div className="operation-message" role="status"><CheckCheck size={16} />{message}</div>}
     {!canWrite && <p className="operation-readonly">Tu perfil tiene acceso de lectura. Un operador puede registrar cambios.</p>}
     {recordsLoading && <p role="status" className="operation-storage-note">Cargando registros…</p>}
@@ -105,18 +147,27 @@ export function OperationsView({ view, campaign, sector }: { view: Exclude<View,
     <Card><CardHeader className="operation-toolbar"><div className="operation-search"><Search size={16} aria-hidden="true" /><Input maxLength={120} aria-label="Buscar por nombre, código o apoderado" placeholder="Buscar por nombre, código o apoderado…" value={query} onChange={e => { setQuery(e.target.value); if (!remote) setPage(0) }} /></div><Select value={status} onValueChange={v => { setStatus(v); setPage(0) }}><SelectTrigger aria-label="Estado del registro" className="max-w-48"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="todos">Todos los estados</SelectItem>{view !== 'entregas' && <SelectItem value="sin-asignar">Sin regalo asignado</SelectItem>}<SelectItem value="pendientes">Pendientes de entrega</SelectItem><SelectItem value="entregados">Entregados</SelectItem></SelectContent></Select></CardHeader>
       <Table><caption className="sr-only">Registros de {VIEW_LABELS[view].toLowerCase()}, campaña {campaign}</caption><TableHeader><TableRow><TableHead>Niño o niña</TableHead><TableHead>Sector</TableHead><TableHead>Apoderado/a</TableHead><TableHead>Regalo</TableHead><TableHead>Estado</TableHead><TableHead className="text-right">Acción</TableHead></TableRow></TableHeader><TableBody>{visible.map(r => {
         const gift = gifts.get(r.childId)
-        return <TableRow key={`${r.campaign}-${r.childId}`}><TableCell><strong className="record-name">{r.name || r.childId}</strong><span className="record-code">{r.childId}</span></TableCell><TableCell>{SECTORS.find(s => s.id === r.sector)?.name}</TableCell><TableCell>{r.guardian || 'Sin información'}</TableCell><TableCell>{gift?.giftName || 'Sin asignar'}</TableCell><TableCell><Badge className={gift?.deliveredAt ? 'status-delivered' : gift ? 'status-pending' : 'status-unassigned'}>{gift?.deliveredAt ? 'Entregado' : gift ? 'Pendiente' : 'Sin asignar'}</Badge></TableCell><TableCell className="text-right">{!gift ? <Button variant="outline" size="sm" onClick={() => open('assign', r)} disabled={!canWrite}><Gift />Asignar regalo</Button> : !gift.deliveredAt ? <Button size="sm" onClick={() => open('deliver', r)} disabled={!canWrite}><CheckCheck />Registrar entrega</Button> : <span className="delivery-date">{dateText(gift.deliveredAt)}</span>}</TableCell></TableRow>
+        return <TableRow key={`${r.campaign}-${r.childId}`}><TableCell><strong className="record-name">{r.name || r.childId}</strong><span className="record-code">{r.childId}</span></TableCell><TableCell>{choices.find(s => s.id === r.sector)?.name}</TableCell><TableCell>{r.guardian || 'Sin información'}</TableCell><TableCell>{gift?.giftName || 'Sin asignar'}</TableCell><TableCell><Badge className={gift?.deliveredAt ? 'status-delivered' : gift ? 'status-pending' : 'status-unassigned'}>{gift?.deliveredAt ? 'Entregado' : gift ? 'Pendiente' : 'Sin asignar'}</Badge></TableCell><TableCell className="text-right">{!gift ? <Button variant="outline" size="sm" onClick={() => open('assign', r)} disabled={!canAssign}><Gift />Asignar regalo</Button> : !gift.deliveredAt ? <Button size="sm" onClick={() => open('deliver', r)} disabled={!canDeliver || (municipal && r.tutorWithoutRun === true && !canSubsidy)}><CheckCheck />{municipal && r.tutorWithoutRun === true ? 'Retiro subsidiario' : 'Registrar entrega'}</Button> : <span className="delivery-date">{dateText(gift.deliveredAt)}</span>}</TableCell></TableRow>
       })}</TableBody></Table>
       {!recordsLoading && !listError && visible.length === 0 && <div className="empty-records"><Users size={28} /><CardTitle>No hay registros para esta búsqueda</CardTitle><CardDescription>Prueba otro nombre, estado o sector.</CardDescription></div>}
       <div className="operation-pagination"><span>{number(totalRecords)} registros · Página {currentPage + 1} de {number(pages)}</span><div className="flex gap-2"><Button variant="outline" size="sm" disabled={recordsLoading || currentPage === 0} onClick={() => setPage(currentPage - 1)} aria-label="Página anterior"><ArrowLeft /></Button><Button variant="outline" size="sm" disabled={recordsLoading || currentPage + 1 >= pages} onClick={() => setPage(currentPage + 1)} aria-label="Página siguiente"><ArrowRight /></Button></div></div>
     </Card>
     <p className="operation-storage-note">{remote ? 'Cambios guardados en el proyecto conectado de Supabase.' : 'Datos ficticios. Los cambios de esta demo se guardan solo en este navegador.'}</p>
-    <Dialog open={dialog !== null} onOpenChange={value => { if (!value && !busy) setDialog(null) }}><DialogContent onEscapeKeyDown={event => { if (busy) event.preventDefault() }} onPointerDownOutside={event => { if (busy) event.preventDefault() }}><DialogTitle className="text-lg font-semibold pr-6">{dialog === 'register' ? 'Nueva inscripción' : dialog === 'assign' ? 'Asignar regalo' : 'Registrar entrega'}</DialogTitle><DialogDescription className="mt-2 text-xs text-muted-foreground leading-relaxed">Campaña Navidad {campaign}. {selected ? `${selected.name || selected.childId}.` : 'Ingresa datos ficticios para probar el sistema.'}</DialogDescription><form onSubmit={submit} className="operation-form"><fieldset disabled={busy} className="contents">{dialog === 'register' ? <>
-      <label>Código del niño o niña<Input name="childId" required maxLength={80} autoComplete="off" placeholder="DEMO-00001" /><small>Usa el mismo código para esta persona en futuras campañas.</small></label>
+    <Dialog open={dialog !== null} onOpenChange={value => { if (!value && !busy) setDialog(null) }}><DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" onEscapeKeyDown={event => { if (busy) event.preventDefault() }} onPointerDownOutside={event => { if (busy) event.preventDefault() }}><DialogTitle className="text-lg font-semibold pr-6">{dialog === 'register' ? 'Nueva inscripción' : dialog === 'assign' ? 'Asignar regalo' : 'Registrar entrega'}</DialogTitle><DialogDescription className="mt-2 text-xs text-muted-foreground leading-relaxed">Campaña Navidad {campaign}. {selected ? `${selected.name || selected.childId}.` : municipal ? 'Ingresa los datos del beneficiario y su tutor.' : 'Ingresa datos ficticios para probar el sistema.'}</DialogDescription><form onSubmit={submit} className="operation-form"><fieldset disabled={busy} className="contents">{dialog === 'register' ? <>
+      {municipal && <label>Tipo de identificador<Select value={documentType} onValueChange={v => setDocumentType(v as 'RUT' | 'IPE')}><SelectTrigger aria-label="Tipo de identificador"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="RUT">RUT</SelectItem><SelectItem value="IPE">IPE</SelectItem></SelectContent></Select></label>}
+      <label>{municipal ? documentType + ' del beneficiario' : 'Código del niño o niña'}<Input name="childId" required maxLength={80} autoComplete="off" placeholder={municipal ? undefined : "DEMO-00001"} /></label>
       <label>Nombre completo<Input name="name" required maxLength={160} autoComplete="off" /></label>
-      <div className="form-columns"><label>Fecha de nacimiento<Input name="birthDate" type="date" required min={`${Number(campaign) - 15}-01-01`} max={`${campaign}-12-31`} /></label><label>Sector<Select value={registrationSector} onValueChange={v => setRegistrationSector(v as SectorId)}><SelectTrigger aria-label="Sector de la inscripción"><SelectValue /></SelectTrigger><SelectContent>{SECTORS.map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent></Select></label></div>
+      <div className="form-columns"><label>Fecha de nacimiento<Input name="birthDate" type="date" required min={`${Number(campaign) - 15}-01-01`} max={`${campaign}-12-31`} /></label><label>{municipal ? 'Territorio' : 'Sector'}<Select value={registrationSector} onValueChange={v => setRegistrationSector(v as SectorId)}><SelectTrigger aria-label="Sector de la inscripción"><SelectValue /></SelectTrigger><SelectContent>{choices.map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent></Select></label></div>
       <label>Nombre del apoderado/a<Input name="guardian" required maxLength={160} autoComplete="off" /></label><div className="form-columns"><label>Teléfono (opcional)<Input name="phone" type="tel" maxLength={40} autoComplete="off" /></label><label>Dirección (opcional)<Input name="address" maxLength={240} autoComplete="off" /></label></div>
-    </> : dialog === 'assign' ? <label>Regalo a asignar<Input name="giftName" required maxLength={160} placeholder="Ej.: set de arte" autoComplete="off" /></label> : <><label>Recibe el regalo<Input name="recipient" required maxLength={160} defaultValue={selected?.guardian || ''} autoComplete="off" /></label><label>Fecha de entrega<Input name="date" type="date" required defaultValue={defaultDate} min={`${campaign}-01-01`} max={`${campaign}-12-31`} /></label><p className="delivery-confirmation">Al guardar, el regalo pasará de pendiente a entregado. Esta entrega no podrá repetirse.</p></>}
-      {error && <p className="form-error" role="alert">{error}</p>}<div className="form-actions"><Button type="button" variant="outline" onClick={() => setDialog(null)} disabled={busy}>Cancelar</Button><Button type="submit" disabled={busy || !canWrite}>{busy ? 'Guardando…' : dialog === 'register' ? 'Guardar inscripción' : dialog === 'assign' ? 'Asignar regalo' : 'Confirmar entrega'}</Button></div></fieldset></form></DialogContent></Dialog>
+      {municipal && <>
+        <label className="!flex-row items-center"><input type="checkbox" checked={tutorWithoutRun} onChange={e => setTutorWithoutRun(e.target.checked)} />El tutor no tiene RUN</label>
+        {!tutorWithoutRun && <>
+          <label>RUN del tutor<Input name="tutorRun" value={tutorRun} onChange={e => setTutorRun(e.target.value)} maxLength={16} autoComplete="off" required /></label>
+          <TutorScanner onRead={setTutorRun} />
+        </>}
+        {requiresJustification && <label>Justificación de la inscripción duplicada<textarea name="justification" required maxLength={1000} className="min-h-20 rounded-md border p-2 text-sm" /></label>}
+      </>}
+    </> : dialog === 'assign' ? <label>Regalo a asignar<Input name="giftName" required maxLength={160} placeholder="Ej.: set de arte" autoComplete="off" /></label> : <>{subsidiary ? <label>Justificación del retiro subsidiario<textarea name="justification" required maxLength={1000} className="min-h-20 rounded-md border p-2 text-sm" /></label> : <label>Recibe el regalo<Input name="recipient" required maxLength={160} defaultValue={selected?.guardian || ''} autoComplete="off" /></label>}<label>Fecha de entrega<Input name="date" type="date" required defaultValue={defaultDate} min={`${campaign}-01-01`} max={`${campaign}-12-31`} /></label><p className="delivery-confirmation">Al guardar, el regalo pasará de pendiente a entregado. Esta entrega no podrá repetirse.</p></>}
+      {error && <p className="form-error" role="alert">{error}</p>}<div className="form-actions"><Button type="button" variant="outline" onClick={() => setDialog(null)} disabled={busy}>Cancelar</Button><Button type="submit" disabled={busy || !canSubmit}>{busy ? 'Guardando…' : dialog === 'register' ? 'Guardar inscripción' : dialog === 'assign' ? 'Asignar regalo' : 'Confirmar entrega'}</Button></div></fieldset></form></DialogContent></Dialog>
   </section>
 }

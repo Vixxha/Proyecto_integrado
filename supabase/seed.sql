@@ -19,7 +19,7 @@ select distinct child_id, 'Niño/a de prueba ' || (i + 1) || ' · ' || sector, m
 from navidad_demo_rows on conflict do nothing;
 
 insert into public.navidad_registrations(campaign_id, child_id, sector_id, guardian, phone, address)
-select campaign, child_id, sector, 'Apoderado/a de prueba ' || (i + 1), '', 'Dirección ficticia ' || (i + 1) || ', La Florida'
+select campaign, child_id, sector, 'Apoderado/a de prueba ' || (i + 1), '', 'Dirección ficticia ' || (i + 1) || ', San Joaquín'
 from navidad_demo_rows on conflict do nothing;
 
 insert into public.navidad_gifts(id, campaign_id, child_id, sector_id, gift_name, assigned_at, delivered_at, recipient)

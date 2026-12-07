@@ -2,8 +2,11 @@ import type { Page } from '@playwright/test'
 import { CAMPAIGNS, DEMO_DATA, SECTORS, summarize, type Campaign, type Registration, type SystemData } from '../../src/lib/data'
 import { assignGift, deliverGift, registerChild, uniqueRegistrations } from '../../src/lib/operations'
 
+const blankMapTile = '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#eef1ed"/></svg>'
+
 // Browser tests use fake sessions and an isolated RPC backend. No real credentials or writes.
 export async function mockBackend(page: Page, authenticated = true) {
+  await page.route('https://tile.openstreetmap.org/**', route => route.fulfill({ contentType: 'image/svg+xml', body: blankMapTile }))
   let source: SystemData = { registrations: uniqueRegistrations(DEMO_DATA), gifts: [...DEMO_DATA.gifts] }
   const calls: { path: string; body: Record<string, unknown> }[] = []
   const user = { id:'00000000-0000-4000-8000-000000000123',email:'browser-test@example.invalid',aud:'authenticated',role:'authenticated',created_at:'2026-01-01T00:00:00Z',app_metadata:{provider:'email',providers:['email']},user_metadata:{} }
@@ -16,6 +19,10 @@ export async function mockBackend(page: Page, authenticated = true) {
     const request = route.request(), path = new URL(request.url()).pathname
     const body = request.postDataJSON() as Record<string, unknown> | null ?? {}
     calls.push({path,body})
+    if (path === '/rest/v1/rpc/navidad_access') {
+      await route.fulfill({ status: 404, json: { code: 'PGRST202' } })
+      return
+    }
     let data: unknown
     try {
       if (path === '/auth/v1/user') data = user
