@@ -142,7 +142,7 @@ export function SystemProvider({ children }: { children: ReactNode }) {
   const value: SystemContext = {
     source, reports, revision, loading, error, session, access, remote: Boolean(supabase),
     canWrite: !configurationError && (access ? access.permissions.some(p => ['register', 'assign', 'deliver'].includes(p)) : !supabase || role === 'operator' || role === 'admin'), refresh,
-    register: registration => mutate(() => registerChild(current.current, registration), () => remoteRegister(registration), () => ({ ...delta.current, registrations: [...delta.current.registrations, registration] })),
+    register: registration => mutate(() => registerChild(current.current, registration), () => remoteRegister(registration), data => ({ ...delta.current, registrations: [...delta.current.registrations, data.registrations[data.registrations.length - 1]] })),
     assign: (campaign, childId, name) => mutate(() => assignGift(current.current, campaign, childId, name), () => remoteAssign(campaign, childId, name), data => ({ ...delta.current, gifts: [...delta.current.gifts, data.gifts[data.gifts.length - 1]] })),
     deliver: (id, recipient, date) => mutate(() => deliverGift(current.current, id, recipient, date), () => remoteDeliver(id, recipient, date), data => ({ ...delta.current, gifts: [...delta.current.gifts.filter(g => g.id !== id), data.gifts.find(g => g.id === id)!] })),
   }

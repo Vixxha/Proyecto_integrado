@@ -9,6 +9,13 @@ export function normalizeRun(value: string) {
   return cleaned.endsWith(expected) ? `${digits}-${expected}` : null
 }
 
+// Manual test identities for demo registrations only. These are never valid RUNs.
+// The database independently restricts them to demo children, campaigns and sectors.
+export function normalizeDemoCode(value: string) {
+  const code = value.replace(/[.\s]/g, '')
+  return code === '12345678-9' || code === '123456789-0' ? code : null
+}
+
 export function extractTutorRun(payload: string) {
   const direct = normalizeRun(payload.trim())
   if (direct) return direct

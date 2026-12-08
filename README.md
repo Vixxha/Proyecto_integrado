@@ -1,5 +1,7 @@
 # Sistema de Navidad de San Joaquín
 
+Actualización del guardado del RUT del apoderado: ver [corrección, SQL pendiente de aplicación y resultados de pruebas](docs/GUARDIAN_FIX.md). El cambio remoto requiere recuperar acceso administrativo a Supabase.
+
 Ver [operación municipal y activación en Supabase](docs/MUNICIPAL.md) para los territorios, perfiles de acceso y flujos municipales.
 
 Aplicación municipal para administrar inscripciones, asignaciones y entregas de regalos navideños. React, TypeScript, Tailwind CSS v4, componentes shadcn/ui sobre Radix, Recharts, Supabase y exportación ExcelJS.

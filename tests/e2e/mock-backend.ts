@@ -41,8 +41,11 @@ export async function mockBackend(page: Page, authenticated = true) {
             && [r.childId,r.name||'',r.guardian||''].some(v=>v.toLocaleLowerCase('es').includes(query))
         }).sort((a,b)=>a.childId<b.childId?-1:a.childId>b.childId?1:0)
         data={total:records.length,records:records.slice(Number(body.p_offset),Number(body.p_offset)+Number(body.p_limit)).map(registration=>({registration,gift:gifts.get(registration.childId)||null}))}
-      } else if(path==='/rest/v1/rpc/navidad_register_child') {
+      } else if(path==='/rest/v1/rpc/navidad_register_child_with_guardian') {
         const registration:Registration={campaign:body.p_campaign as Campaign,sector:body.p_sector as Registration['sector'],childId:String(body.p_child_id),name:String(body.p_name),birthDate:String(body.p_birth_date),guardian:String(body.p_guardian),phone:String(body.p_phone||''),address:String(body.p_address||'')}
+        registration.tutorRun = body.p_tutor_run ? String(body.p_tutor_run) : undefined
+        registration.tutorDemoCode = body.p_tutor_demo_code ? String(body.p_tutor_demo_code) : undefined
+        registration.tutorWithoutRun = body.p_tutor_without_run === true
         source=registerChild(source,registration);data=null
       } else if(path==='/rest/v1/rpc/navidad_assign_gift') { source=assignGift(source,body.p_campaign as Campaign,String(body.p_child_id),String(body.p_name));data=null }
       else if(path==='/rest/v1/rpc/navidad_deliver_gift') { source=deliverGift(source,String(body.p_gift_id),String(body.p_recipient),String(body.p_date));data=true }

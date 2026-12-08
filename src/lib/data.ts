@@ -16,7 +16,7 @@ export const SECTORS: { id: LegacySectorId; name: string; short: string; points:
   { id: 'cordillera', name: 'Cordillera', short: 'Cordillera', points: [[618,229],[671,277],[633,370],[555,421],[502,412],[552,334],[510,249]], label: [593,323] },
 ]
 
-export interface Registration { campaign: Campaign; childId: string; sector: SectorId; name?: string; birthDate?: string; guardian?: string; phone?: string; address?: string; tutorWithoutRun?: boolean }
+export interface Registration { campaign: Campaign; childId: string; sector: SectorId; name?: string; birthDate?: string; guardian?: string; phone?: string; address?: string; tutorRun?: string; tutorDemoCode?: string; tutorWithoutRun?: boolean }
 export interface Gift { id: string; campaign: Campaign; childId: string; sector: SectorId; deliveredAt: string | null; giftName?: string; recipient?: string }
 export interface SystemData { registrations: Registration[]; gifts: Gift[] }
 export interface AgeGroups { age03: number; age47: number; age810: number; other: number }

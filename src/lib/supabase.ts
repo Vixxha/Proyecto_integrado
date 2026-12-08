@@ -3,6 +3,7 @@ import { publicConfig } from '@/config/public'
 import { CAMPAIGNS, type Campaign, type Registration, type SectorFilter } from './data'
 import type { RemoteReports, RecordsPage } from './reports'
 import type { MunicipalAccess } from './municipal'
+import { normalizeDemoCode, normalizeRun } from './identity'
 
 const url = publicConfig.supabaseUrl.trim()
 const key = publicConfig.supabasePublishableKey.trim()
@@ -53,11 +54,19 @@ export async function loadRemoteRecords(campaign: Campaign, sector: SectorFilter
 }
 
 export async function remoteRegister(registration: Registration) {
-  const { error } = await supabase!.rpc('navidad_register_child', {
+  const tutorRun = registration.tutorRun?.trim() ? normalizeRun(registration.tutorRun) : null
+  const tutorDemoCode = normalizeDemoCode(registration.tutorDemoCode ?? '')
+  if (registration.tutorRun?.trim() && !tutorRun) throw new Error('El RUT del apoderado no es válido.')
+  if (registration.tutorDemoCode && !tutorDemoCode) throw new Error('El código de demostración del apoderado no es válido.')
+  if ((tutorRun && tutorDemoCode) || (registration.tutorWithoutRun && (tutorRun || tutorDemoCode))) throw new Error('Revisa el RUT del apoderado y la opción sin RUN.')
+  const { error } = await supabase!.rpc('navidad_register_child_with_guardian', {
     p_campaign: registration.campaign, p_sector: registration.sector, p_child_id: registration.childId,
     p_name: registration.name, p_birth_date: registration.birthDate, p_guardian: registration.guardian,
     p_phone: registration.phone || '', p_address: registration.address || '',
+    p_tutor_run: tutorRun, p_tutor_without_run: registration.tutorWithoutRun ?? !(tutorRun || tutorDemoCode), p_tutor_demo_code: tutorDemoCode,
   })
+  // Never retry the old RPC: it would silently discard the guardian's identity.
+  if (error?.code === 'PGRST202') throw new Error('La base conectada aún no tiene instalada la actualización de inscripción con apoderado. Solicita su aplicación al administrador; no se guardó la inscripción.')
   if (error) throw new Error(error.message)
 }
 

@@ -1,16 +1,27 @@
 import type { Campaign, Gift, Registration, SystemData } from './data'
+import { normalizeDemoCode, normalizeRun } from './identity.ts'
 
 export function uniqueRegistrations(source: SystemData) {
   return [...new Map(source.registrations.map(r => [`${r.campaign}:${r.childId}`, r])).values()]
 }
 
 export function registerChild(source: SystemData, registration: Registration): SystemData {
-  if (source.registrations.some(r => r.campaign === registration.campaign && r.childId === registration.childId)) {
+  registration = { ...registration, childId: normalizeRun(registration.childId) ?? registration.childId.trim() }
+  if (source.registrations.some(r => r.campaign === registration.campaign && (normalizeRun(r.childId) ?? r.childId.trim()) === registration.childId)) {
     throw new Error('Este niño o niña ya está inscrito en la campaña seleccionada.')
   }
+  const tutorRun = registration.tutorRun?.trim() ? normalizeRun(registration.tutorRun) : null
+  const tutorDemoCode = normalizeDemoCode(registration.tutorDemoCode ?? '')
+  if (registration.tutorRun?.trim() && !tutorRun) throw new Error('El RUT del apoderado no es válido.')
+  if (registration.tutorDemoCode && !tutorDemoCode) throw new Error('El código de demostración del apoderado no es válido.')
+  if ((tutorRun && tutorDemoCode) || (registration.tutorWithoutRun && (tutorRun || tutorDemoCode))) throw new Error('Revisa el RUT del apoderado y la opción sin RUN.')
+  if ((tutorRun || tutorDemoCode) && source.registrations.some(r => r.campaign === registration.campaign && r.sector !== registration.sector && (tutorRun && normalizeRun(r.tutorRun ?? '') === tutorRun || tutorDemoCode && r.tutorDemoCode === tutorDemoCode))) {
+    throw new Error('El RUT del apoderado ya figura en otro sector de esta campaña. Solicita revisión municipal.')
+  }
+  registration = { ...registration, tutorRun: tutorRun ?? undefined, tutorDemoCode: tutorDemoCode ?? undefined, tutorWithoutRun: registration.tutorWithoutRun ?? !(tutorRun || tutorDemoCode) }
   if (!registration.childId.trim() || !registration.name?.trim() || !registration.guardian?.trim()) throw new Error('Completa el código, el nombre y el apoderado.')
   if (!validDate(registration.birthDate || '') || registration.birthDate! > `${registration.campaign}-12-31` || registration.birthDate! < `${Number(registration.campaign) - 15}-01-01`) throw new Error('Revisa la fecha de nacimiento: debe corresponder a un niño o niña de hasta 15 años en la campaña.')
-  const existing = source.registrations.find(r => r.childId === registration.childId)
+  const existing = source.registrations.find(r => (normalizeRun(r.childId) ?? r.childId.trim()) === registration.childId)
   if (existing && (existing.name !== registration.name || existing.birthDate !== registration.birthDate)) throw new Error('El código ya pertenece a un niño o niña con otros datos. Usa los datos existentes o un código distinto.')
   return { ...source, registrations: [...source.registrations, { ...registration }] }
 }

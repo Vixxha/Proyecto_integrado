@@ -14,7 +14,7 @@ import { useSystem } from '@/lib/system-context'
 import { loadRemoteRecords } from '@/lib/supabase'
 import type { RecordsPage } from '@/lib/reports'
 import { deliverSubsidiary, registerBeneficiary, type BeneficiaryDocument } from '@/lib/municipal'
-import { normalizeRun } from '@/lib/identity'
+import { normalizeDemoCode, normalizeRun } from '@/lib/identity'
 import { IdentityScanDialog } from './tutor-scanner'
 
 export type OperationsSection = 'inscripciones' | 'asignacion' | 'entregas'
@@ -133,14 +133,16 @@ export function OperationsView({ view, campaign, sector }: { view: OperationsSec
         const identity = field('childId')
         const normalized = documentType === 'RUT' ? normalizeRun(identity) : null
         if (municipal && documentType === 'RUT' && !normalized) throw new Error('Ingresa un RUT válido del beneficiario.')
-        const registration = { campaign, sector: registrationSector, childId: normalized ?? identity, name: field('name'), birthDate: field('birthDate'), guardian: field('guardian'), phone: field('phone'), address: field('address') }
+        const guardianRun = tutorWithoutRun ? null : normalizeRun(tutorRun)
+        const guardianDemoCode = !municipal && !tutorWithoutRun ? normalizeDemoCode(tutorRun) : null
+        if (!tutorWithoutRun && tutorRun.trim() && !guardianRun && !guardianDemoCode) throw new Error('Ingresa un RUT válido del apoderado o indica que no tiene RUN.')
+        const registration = { campaign, sector: registrationSector, childId: normalized ?? identity, name: field('name'), birthDate: field('birthDate'), guardian: field('guardian'), phone: field('phone'), address: field('address'), tutorRun: guardianRun ?? undefined, tutorDemoCode: guardianDemoCode ?? undefined, tutorWithoutRun: tutorWithoutRun || !(guardianRun || guardianDemoCode) }
         if (municipal) {
           if (!tutorWithoutRun && !normalizeRun(tutorRun)) throw new Error('Ingresa un RUT válido del apoderado o indica que no tiene RUN.')
           const result = await registerBeneficiary({ ...registration, documentType, tutorRun: tutorWithoutRun ? '' : tutorRun, tutorWithoutRun, justification: field('justification') })
           await refresh(true)
           setMessage(result === 'OBSERVADO' ? 'Inscripción observada. Quedó en la bandeja de revisión.' : 'Inscripción guardada en el territorio.')
         } else {
-          if (tutorRun.trim()) throw new Error('Para guardar el RUT del apoderado y revisar duplicados, falta activar la actualización de Supabase.')
           await register(registration)
           setMessage('Inscripción guardada. El niño o niña ya aparece en el resumen de su sector.')
         }
@@ -162,9 +164,7 @@ export function OperationsView({ view, campaign, sector }: { view: OperationsSec
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : 'No se pudo guardar el cambio.'
       if (message.includes('en otro territorio')) setRequiresJustification(true)
-      setError(!municipal && /ya (está|estaba) inscrit/i.test(message)
-        ? message + ' Para registrar un duplicado como OBSERVADO, se debe activar el flujo municipal en Supabase.'
-        : message)
+      setError(message)
     }
     finally { setBusy(false) }
   }
@@ -186,14 +186,13 @@ export function OperationsView({ view, campaign, sector }: { view: OperationsSec
     <p className="operation-storage-note">{remote ? 'Cambios guardados en el proyecto conectado de Supabase.' : 'Datos ficticios. Los cambios de esta demo se guardan solo en este navegador.'}</p>
     <Dialog open={dialog !== null} onOpenChange={value => { if (!value && !busy) setDialog(null) }}><DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" onEscapeKeyDown={event => { if (busy) event.preventDefault() }} onPointerDownOutside={event => { if (busy) event.preventDefault() }}><DialogTitle className="text-lg font-semibold pr-6">{dialog === 'register' ? 'Nueva inscripción' : dialog === 'assign' ? 'Asignar regalo' : 'Registrar entrega'}</DialogTitle><DialogDescription className="mt-2 text-xs text-muted-foreground leading-relaxed">Campaña Navidad {campaign}. {selected ? `${selected.name || selected.childId}.` : municipal ? 'Ingresa los datos del beneficiario y su tutor.' : 'Ingresa datos ficticios para probar el sistema.'}</DialogDescription><form onSubmit={submit} className="operation-form"><fieldset disabled={busy} className="contents">{dialog === 'register' ? <>
       <label>Nombre del apoderado/a<Input name="guardian" required maxLength={160} autoComplete="off" /></label>
-      {municipal && <label className="!flex-row items-center">
+      <label className="!flex-row items-center">
         <input type="checkbox" checked={tutorWithoutRun} onChange={e => { setTutorWithoutRun(e.target.checked); clearDuplicateNotice() }} />
         El apoderado no tiene RUN
-      </label>}
+      </label>
       {!tutorWithoutRun && <>
         <label>RUT del apoderado<Input name="tutorRun" value={tutorRun} onChange={e => updateGuardianRun(e.target.value)} maxLength={16} autoComplete="off" required={municipal} /></label>
         <IdentityScanDialog onRead={updateGuardianRun} />
-        {!municipal && tutorRun && <p className="text-xs text-muted-foreground">El guardado de este RUT requiere activar la actualización municipal en Supabase.</p>}
       </>}
       {municipal && <label>Documento del niño<Select value={documentType} onValueChange={v => { setDocumentType(v as BeneficiaryDocument); updateBeneficiaryId('') }}><SelectTrigger aria-label="Tipo de identificador"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="RUT">RUT o RUN</SelectItem><SelectItem value="IPE">IPE</SelectItem><SelectItem value="PROVISORIO">Documento provisorio</SelectItem></SelectContent></Select></label>}
       <label>{municipal ? documentLabels[documentType] : 'RUT o código del niño o niña'}<Input name="childId" value={childId} onChange={e => updateBeneficiaryId(e.target.value)} required maxLength={80} autoComplete="off" /></label>

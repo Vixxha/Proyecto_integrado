@@ -7,8 +7,8 @@ alter table public.navidad_children
   add check ((document_type is null) = (document_number is null));
 
 alter table public.navidad_registrations
-  add column tutor_run text,
-  add column tutor_without_run boolean not null default false,
+  add column if not exists tutor_run text,
+  add column if not exists tutor_without_run boolean not null default false,
   add check (not tutor_without_run or tutor_run is null);
 alter table public.navidad_gifts add column subsidiary_reason text;
 

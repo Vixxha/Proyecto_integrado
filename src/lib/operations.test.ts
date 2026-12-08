@@ -6,6 +6,38 @@ const child: Registration = { campaign: '2026', childId: 'DEMO-TEST-001', sector
 const empty: SystemData = { registrations: [], gifts: [] }
 
 describe('registration, assignment and delivery', () => {
+  it('stores demo guardian codes separately, permits siblings and detects another sector', () => {
+    for (const code of ['12345678-9', '123456789-0']) {
+      const first = registerChild(empty, { ...child, childId: code, tutorDemoCode: code })
+      expect(first.registrations[0]).toMatchObject({ tutorRun: undefined, tutorDemoCode: code, tutorWithoutRun: false })
+      expect(() => registerChild(first, { ...child, childId: code, tutorDemoCode: code })).toThrow(/ya está inscrito/)
+      expect(registerChild(first, { ...child, childId: 'DEMO-SIBLING', tutorDemoCode: code }).registrations).toHaveLength(2)
+      expect(() => registerChild(first, { ...child, childId: 'DEMO-OTHER', sector: 'norte', tutorDemoCode: code })).toThrow(/otro sector/)
+      expect(first.gifts).toHaveLength(0)
+    }
+    expect(() => registerChild(empty, { ...child, tutorDemoCode: 'not-allowlisted' })).toThrow(/no es válido/)
+    expect(() => registerChild(empty, { ...child, tutorDemoCode: '12345678-9', tutorRun: '12345678-5' })).toThrow(/Revisa/)
+  })
+  it('stores a normalized guardian RUN and allows siblings at the same address', () => {
+    const first = registerChild(empty, { ...child, tutorRun: '12.345.678-5', address: 'Domicilio ficticio 1' })
+    expect(first.registrations[0]).toMatchObject({ tutorRun: '12345678-5', tutorWithoutRun: false })
+    const both = registerChild(first, { ...child, childId: 'DEMO-SIBLING', tutorRun: '12345678-5', address: 'Domicilio ficticio 1' })
+    expect(both.registrations).toHaveLength(2)
+    expect(both.gifts).toHaveLength(0)
+    expect(() => registerChild(first, { ...child, childId: 'DEMO-OTHER-SECTOR', sector: 'norte', tutorRun: '12345678-5' })).toThrow(/otro sector/)
+  })
+  it('keeps invalid RUNs out of guardian identity, without exceptions for demo codes', () => {
+    for (const tutorRun of ['12345678-9', '123456789-0']) {
+      expect(() => registerChild(empty, { ...child, tutorRun })).toThrow(/no es válido/)
+    }
+    expect(() => registerChild(empty, { ...child, tutorRun: '12345678-5', tutorWithoutRun: true })).toThrow(/sin RUN/)
+  })
+  it('rejects the same child RUN with different separators and preserves gift totals', () => {
+    const assigned = assignGift(registerChild(empty, { ...child, childId: '12.345.678-5' }), '2026', '12345678-5', 'Pelota')
+    expect(() => registerChild(assigned, { ...child, childId: '123456785' })).toThrow(/ya está inscrito/)
+    expect(assigned.registrations).toHaveLength(1)
+    expect(assigned.gifts).toHaveLength(1)
+  })
   it('keeps the summary consistent through the full lifecycle', () => {
     const registered = registerChild(empty, child)
     expect(summarize('2026', 'todos', registered).totals).toMatchObject({ enrolled: 1, assigned: 0, pending: 0, delivered: 0 })
